@@ -3,6 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+concurrency:
+  group: build-ipa
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -54,5 +57,5 @@ jobs:
         with:
           tag_name: v1.0.0
           name: UltraServerIDE 1.0.0
-          body: "UltraServerIDE 1.0.0 build 1. SSH/SFTP/PTY terminal, files, code editor, monitoring, processes, Git."
+          body: "UltraServerIDE 1.0.0 build 2. SSH/SFTP/PTY terminal, files, code editor, monitoring, processes, Git."
           files: UltraServerIDE.ipa

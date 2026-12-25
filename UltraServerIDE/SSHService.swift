@@ -75,6 +75,25 @@ final class SSHService: ObservableObject {
         }
     }
 
+    func reconnect() async {
+        guard let p = profile else { status = "Нет профиля для переподключения"; return }
+        await connect(p)
+    }
+    func ping() async {
+        guard connected else { return }
+        let start = Date()
+        _ = await execSafe("true")
+        latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+    }
+    func copy(_ from: String, to: String) async throws {
+        _ = try await exec("cp -a \(shellQuote(from)) \(shellQuote(to))")
+    }
+    func move(_ from: String, to: String) async throws {
+        _ = try await exec("mv \(shellQuote(from)) \(shellQuote(to))")
+    }
+    func chmod(_ path: String, mode: String) async throws {
+        _ = try await exec("chmod \(shellQuote(mode)) \(shellQuote(path))")
+    }
     func exec(_ command: String) async throws -> String {
         guard let client else { throw NSError(domain: "UltraServer", code: 2,
             userInfo: [NSLocalizedDescriptionKey: "Нет подключения"]) }
@@ -101,7 +120,7 @@ final class SSHService: ObservableObject {
                 ) { inbound, outbound in
                     await MainActor.run { self?.ptyWriter = { buf in try await outbound.write(buf) } }
                     for try await chunk in inbound {
-                        let text = stripANSI(String(buffer: chunk))
+                        let text = String(buffer: chunk)
                         await MainActor.run {
                             guard let self else { return }
                             self.terminalText += text
@@ -191,8 +210,28 @@ final class SSHService: ObservableObject {
         guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
             userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
         transferText = "Скачивание \(file.name)…"; transferProgress = 0
-        let buf = try await sftp.withFile(filePath: file.path, flags: .read) { try await $0.readAll() }
-        let data = Data(buf.readableBytesView)
+        let started = Date()
+        let data: Data = try await sftp.withFile(filePath: file.path, flags: .read) { handle in
+            var collected = Data()
+            var offset: UInt64 = 0
+            let chunk: UInt32 = 256 * 1024
+            while true {
+                let buf = try await handle.read(from: offset, length: chunk)
+                let bytes = Data(buf.readableBytesView)
+                if bytes.isEmpty { break }
+                collected.append(bytes)
+                offset += UInt64(bytes.count)
+                let total = max(Double(file.size), Double(collected.count), 1)
+                let elapsed = max(Date().timeIntervalSince(started), 0.01)
+                let speed = Double(collected.count) / elapsed / 1_048_576
+                await MainActor.run {
+                    self.transferProgress = min(Double(collected.count) / total, 1)
+                    self.transferText = "Скачивание \(file.name) · \(String(format: "%.1f", speed)) МБ/с"
+                }
+                if bytes.count < Int(chunk) { break }
+            }
+            return collected
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
         try data.write(to: url)
         transferProgress = 1
@@ -203,6 +242,7 @@ final class SSHService: ObservableObject {
         guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
             userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
         transferText = "Загрузка \(name)…"; transferProgress = 0
+        let uploadStarted = Date()
         let path = joinPath(toDir, name)
         let chunk = 256 * 1024
         try await sftp.withFile(filePath: path, flags: [.write, .forceCreate]) { file in
@@ -212,7 +252,12 @@ final class SSHService: ObservableObject {
                 try await file.write(ByteBuffer(bytes: [UInt8](data[offset..<end])), at: UInt64(offset))
                 offset = end
                 let p = Double(offset) / Double(max(data.count, 1))
-                await MainActor.run { self.transferProgress = p }
+                let elapsed = max(Date().timeIntervalSince(uploadStarted), 0.01)
+                let speed = Double(offset) / elapsed / 1_048_576
+                await MainActor.run {
+                    self.transferProgress = p
+                    self.transferText = "Загрузка \(name) · \(String(format: "%.1f", speed)) МБ/с"
+                }
             }
         }
         transferProgress = 1

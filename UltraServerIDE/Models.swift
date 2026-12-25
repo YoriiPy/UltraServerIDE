@@ -77,6 +77,8 @@ final class ProfileStore: ObservableObject {
     @Published var favorites: [String] = []
     @Published var history: [String] = []
     @Published var projects: [String] = []
+    @Published var customCommands: [String] = []
+    @Published var recentFiles: [String] = []
     private let defaults = UserDefaults.standard
     init() { load() }
     func load() {
@@ -85,12 +87,16 @@ final class ProfileStore: ObservableObject {
         favorites = defaults.stringArray(forKey: "favorites") ?? []
         history = defaults.stringArray(forKey: "history") ?? []
         projects = defaults.stringArray(forKey: "projects") ?? []
+        customCommands = defaults.stringArray(forKey: "customCommands") ?? []
+        recentFiles = defaults.stringArray(forKey: "recentFiles") ?? []
     }
     func save() {
         if let d = try? JSONEncoder().encode(profiles) { defaults.set(d, forKey: "profiles") }
         defaults.set(favorites, forKey: "favorites")
         defaults.set(history, forKey: "history")
         defaults.set(projects, forKey: "projects")
+        defaults.set(customCommands, forKey: "customCommands")
+        defaults.set(recentFiles, forKey: "recentFiles")
     }
     func upsert(_ p: ServerProfile, secret: String) {
         if let i = profiles.firstIndex(where: { $0.id == p.id }) { profiles[i] = p } else { profiles.append(p) }
@@ -100,6 +106,12 @@ final class ProfileStore: ObservableObject {
     func delete(_ p: ServerProfile) {
         profiles.removeAll { $0.id == p.id }
         Keychain.delete(p.id.uuidString)
+        save()
+    }
+    func addRecent(_ path: String) {
+        recentFiles.removeAll { $0 == path }
+        recentFiles.insert(path, at: 0)
+        if recentFiles.count > 30 { recentFiles = Array(recentFiles.prefix(30)) }
         save()
     }
     func addHistory(_ cmd: String) {

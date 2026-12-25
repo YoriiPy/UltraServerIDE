@@ -4,12 +4,13 @@ import SwiftUI
 struct UltraServerIDEApp: App {
     @StateObject private var store = ProfileStore()
     @StateObject private var ssh = SSHService()
+    @AppStorage("theme") private var theme = "dark"
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(store)
                 .environmentObject(ssh)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(theme == "light" ? .light : theme == "system" ? nil : .dark)
         }
     }
 }
@@ -87,8 +88,12 @@ struct HomeView: View {
                                 Button("Файлы") { tab = 3 }.buttonStyle(.bordered)
                                 Button("Монитор") { tab = 4 }.buttonStyle(.bordered)
                                 if ssh.connected {
+                                    Button("Пинг") { Task { await ssh.ping() } }.buttonStyle(.bordered)
                                     Button("Отключить", role: .destructive) { ssh.disconnect() }
                                         .buttonStyle(.bordered)
+                                } else if ssh.profile != nil {
+                                    Button("Переподключить") { Task { await ssh.reconnect(); await refresh() } }
+                                        .buttonStyle(.borderedProminent)
                                 }
                             }
                         }

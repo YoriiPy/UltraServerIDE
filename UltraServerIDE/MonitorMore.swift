@@ -9,13 +9,24 @@ struct MonitorView: View {
     @State private var diskTotal: Double = 1
     @State private var raw = ""
     @State private var auto = true
+    @State private var cpuHistory: [Double] = []
+    @State private var ramHistory: [Double] = []
+    @State private var swapUsed: Double = 0
+    @State private var swapTotal: Double = 1
+    @AppStorage("monitorInterval") private var interval = 3
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 14) {
-                    metric("CPU", value: cpu, text: String(format: "%.0f%%", cpu * 100), color: .cyan)
+                    VStack(spacing: 6) {
+                        metric("CPU", value: cpu, text: String(format: "%.0f%%", cpu * 100), color: .cyan)
+                        Sparkline(values: cpuHistory, color: .cyan).padding(.horizontal, 14)
+                    }
                     metric("RAM", value: ramTotal > 0 ? ramUsed / ramTotal : 0,
                            text: "\(Int(ramUsed)) / \(Int(ramTotal)) МБ", color: .purple)
+                    metric("Swap", value: swapTotal > 0 ? swapUsed / swapTotal : 0,
+                           text: "\(Int(swapUsed)) / \(Int(swapTotal)) МБ", color: .red)
+                    Sparkline(values: ramHistory, color: .purple).padding(.horizontal, 14)
                     metric("Диск /", value: diskTotal > 0 ? diskUsed / diskTotal : 0,
                            text: "\(Int(diskUsed)) / \(Int(diskTotal)) ГБ", color: .orange)
                     GlassCard {
@@ -23,7 +34,10 @@ struct MonitorView: View {
                             HStack {
                                 Text("Подробно").font(.headline).foregroundStyle(.white)
                                 Spacer()
-                                Toggle("Авто 3 с", isOn: $auto).labelsHidden()
+                                Toggle("Авто", isOn: $auto).labelsHidden()
+                                Picker("Интервал", selection: $interval) {
+                                    Text("2 с").tag(2); Text("3 с").tag(3); Text("5 с").tag(5); Text("10 с").tag(10)
+                                }.pickerStyle(.menu).font(.caption)
                                 Button("Обновить") { Task { await load() } }
                             }
                             Text(raw.isEmpty ? "Подключи сервер" : raw)
@@ -38,7 +52,7 @@ struct MonitorView: View {
             .task {
                 await load()
                 while auto && !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    try? await Task.sleep(nanoseconds: UInt64(interval) * 1_000_000_000)
                     if auto { await load() }
                 }
             }
@@ -81,10 +95,17 @@ struct MonitorView: View {
                     if let last = nums.last, let idle = Double(last) { cpu = max(0, (100 - idle) / 100) }
                 }
             }
+            if line.hasPrefix("Swap:"), parts.count >= 3 {
+                swapTotal = Double(parts[1]) ?? 1
+                swapUsed = Double(parts[2]) ?? 0
+            }
             if line.hasPrefix("/dev/"), parts.count >= 6, line.contains(" /") {
                 diskTotal = parseGB(parts[1]); diskUsed = parseGB(parts[2])
             }
         }
+        cpuHistory.append(cpu); if cpuHistory.count > 40 { cpuHistory.removeFirst() }
+        ramHistory.append(ramTotal > 0 ? ramUsed / ramTotal : 0)
+        if ramHistory.count > 40 { ramHistory.removeFirst() }
     }
     func parseGB(_ s: String) -> Double {
         let n = Double(s.filter { $0.isNumber || $0 == "." }) ?? 0
@@ -217,6 +238,9 @@ struct GitView: View {
                     gitBtn("Diff", "diff --stat; git diff | head -200")
                     gitBtn("Log", "log --oneline -15")
                     gitBtn("Pull", "pull")
+                    gitBtn("Ветки", "branch -a")
+                    gitBtn("Stash", "stash list")
+                    gitBtn("Статус файлов", "status")
                 }
                 HStack {
                     TextField("Сообщение коммита", text: $message)
@@ -226,7 +250,7 @@ struct GitView: View {
                         }
                     }.buttonStyle(.borderedProminent)
                 }
-                Text(out.isEmpty ? "Git вывод" : out)
+                Text(out.isEmpty ? AttributedString("Git вывод") : diffAttributed(out))
                     .font(.system(size: 11, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled).padding(10)
@@ -248,6 +272,7 @@ struct ProjectsView: View {
     @EnvironmentObject var ssh: SSHService
     @State private var newProject = ""
     @State private var out = ""
+    @State private var newCommand = ""
     let commands: [(String, String)] = [
         ("Обновить и тесты Python", "git pull; python3 -m pytest -q 2>&1 | tail -30"),
         ("Сборка C++", "cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j2"),
@@ -284,6 +309,26 @@ struct ProjectsView: View {
                     Text(out).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                 }
             }
+            Section("Мои команды") {
+                ForEach(store.customCommands, id: \.self) { c in
+                    HStack {
+                        Button(c) { Task { out = await ssh.execSafe(c) } }
+                            .font(.system(.caption, design: .monospaced))
+                        Spacer()
+                        Button(role: .destructive) {
+                            store.customCommands.removeAll { $0 == c }; store.save()
+                        } label: { Image(systemName: "trash") }
+                    }
+                }
+                HStack {
+                    TextField("Своя команда, {project} = папка", text: $newCommand).autocapitalization(.none)
+                    Button("Добавить") {
+                        if !newCommand.isEmpty {
+                            store.customCommands.append(newCommand); store.save(); newCommand = ""
+                        }
+                    }
+                }
+            }
             Section("История команд") {
                 ForEach(store.history.prefix(30), id: \.self) { h in
                     Button(h) { ssh.sendTerminal(h + "\n") }
@@ -297,6 +342,9 @@ struct ProjectsView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var ssh: SSHService
+    @AppStorage("theme") private var theme = "dark"
+    @AppStorage("terminalFont") private var terminalFont = 12.0
+    @AppStorage("monitorInterval") private var interval = 3
     var body: some View {
         List {
             Section("Безопасность") {
@@ -306,8 +354,23 @@ struct SettingsView: View {
                 Text("Ограничение iOS: SSH в фоне долго не живёт, после сворачивания переподключение вручную одной кнопкой.")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            Section("Внешний вид") {
+                Picker("Тема", selection: $theme) {
+                    Text("Тёмная").tag("dark"); Text("Светлая").tag("light"); Text("Системная").tag("system")
+                }
+                HStack {
+                    Text("Шрифт терминала")
+                    Spacer()
+                    Button("A-") { terminalFont = max(9, terminalFont - 1) }
+                    Text("\(Int(terminalFont))")
+                    Button("A+") { terminalFont = min(20, terminalFont + 1) }
+                }
+                Picker("Мониторинг", selection: $interval) {
+                    Text("2 с").tag(2); Text("3 с").tag(3); Text("5 с").tag(5); Text("10 с").tag(10)
+                }
+            }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 1")
+                LabeledContent("Версия", value: "1.0.0 build 2")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {

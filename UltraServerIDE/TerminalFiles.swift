@@ -6,15 +6,16 @@ struct TerminalView: View {
     @EnvironmentObject var store: ProfileStore
     @State private var input = ""
     @State private var ctrl = false
+    @State private var termSearch = ""
+    @AppStorage("terminalFont") private var terminalFont = 12.0
     let quick = ["ls -la", "htop", "df -h", "free -h", "docker ps", "systemctl --failed", "journalctl -n 50 --no-pager", "git status"]
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
-                        Text(ssh.terminalText.isEmpty ? "Подключи сервер и пиши команды. PTY живой: htop, vim и долгие процессы работают." : ssh.terminalText)
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(.green.opacity(0.95))
+                        Text(ssh.terminalText.isEmpty ? AttributedString("Подключи сервер и пиши команды. PTY живой: htop, vim и долгие процессы работают.") : ansiAttributed(ssh.terminalText))
+                            .font(.system(size: terminalFont, design: .monospaced))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                             .padding(10)
@@ -22,6 +23,26 @@ struct TerminalView: View {
                     }
                     .background(Color.black.opacity(0.85))
                     .onChange(of: ssh.terminalText) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
+                }
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.caption)
+                    TextField("Поиск по выводу", text: $termSearch).font(.caption).autocapitalization(.none)
+                    if !termSearch.isEmpty {
+                        Text("\(stripANSI(ssh.terminalText).lowercased().components(separatedBy: termSearch.lowercased()).count - 1)")
+                            .font(.caption).foregroundStyle(.cyan)
+                    }
+                    Button("A-") { terminalFont = max(9, terminalFont - 1) }.font(.caption)
+                    Button("A+") { terminalFont = min(20, terminalFont + 1) }.font(.caption)
+                    Button("Копировать") { UIPasteboard.general.string = stripANSI(ssh.terminalText) }.font(.caption)
+                }.padding(.horizontal, 8).padding(.vertical, 4)
+                if !input.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(suggestions, id: \.self) { sug in
+                                Button(sug) { input = sug }.buttonStyle(.bordered).font(.caption).tint(.cyan)
+                            }
+                        }.padding(.horizontal, 8)
+                    }
                 }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
@@ -48,6 +69,18 @@ struct TerminalView: View {
                     key("-") { input += "-" }
                     key("|") { input += "|" }
                     key("~") { input += "~" }
+                    key("{") { input += "{" }
+                    key("}") { input += "}" }
+                    key("[") { input += "[" }
+                    key("]") { input += "]" }
+                    key("(") { input += "(" }
+                    key(")") { input += ")" }
+                    key("\"") { input += "\"" }
+                    key("'") { input += "'" }
+                    key(";") { input += ";" }
+                    key(":") { input += ":" }
+                    key("_") { input += "_" }
+                    key("ALT") { ssh.sendBytes([27]) }
                 }.padding(.horizontal, 8)
                 HStack {
                     TextField("Команда", text: $input)
@@ -60,6 +93,11 @@ struct TerminalView: View {
             }
             .navigationTitle("Терминал")
         }
+    }
+    var suggestions: [String] {
+        let all = quick + store.history + ["ls -la", "cd /root", "tail -f", "grep -rn", "python3 ", "systemctl status ", "journalctl -u ", "docker logs -f ", "git pull", "git status", "chmod +x ", "tar -czf ", "find . -name "]
+        var seen = Set<String>()
+        return all.filter { $0.lowercased().hasPrefix(input.lowercased()) && $0 != input && seen.insert($0).inserted }.prefix(8).map { $0 }
     }
     func key(_ t: String, _ act: @escaping () -> Void) -> some View {
         Button(t, action: act).buttonStyle(.bordered).font(.caption.bold())
@@ -97,9 +135,30 @@ struct FilesView: View {
     @State private var shareURL: URL?
     @State private var showImporter = false
     @State private var loading = false
+    @State private var sortMode = "name"
+    @State private var copyTarget: RemoteFile?
+    @State private var destText = ""
+    @State private var chmodTarget: RemoteFile?
+    @State private var chmodText = "644"
+    @State private var infoFile: RemoteFile?
+    @State private var deepSearch = false
     var shown: [RemoteFile] {
-        files.filter { (showHidden || !$0.name.hasPrefix(".")) &&
+        let filtered = files.filter { (showHidden || !$0.name.hasPrefix(".")) &&
             (search.isEmpty || $0.name.lowercased().contains(search.lowercased())) }
+        switch sortMode {
+        case "size": return filtered.sorted { $0.size > $1.size }
+        case "date": return filtered.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
+        default: return filtered
+        }
+    }
+    var crumbs: [(String, String)] {
+        var parts: [(String, String)] = [("/", "/")]
+        var cur = ""
+        for comp in path.split(separator: "/") {
+            cur += "/" + comp
+            parts.append((String(comp), cur))
+        }
+        return parts
     }
     var body: some View {
         NavigationStack {
@@ -112,6 +171,20 @@ struct FilesView: View {
                     if loading { ProgressView() }
                     Button { Task { await load() } } label: { Image(systemName: "arrow.clockwise") }
                 }.padding(10)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(crumbs, id: \.1) { crumb in
+                            Button(crumb.0) { go(crumb.1) }.font(.caption).buttonStyle(.bordered)
+                            Text("/").foregroundStyle(.secondary).font(.caption)
+                        }
+                        Picker("Сортировка", selection: $sortMode) {
+                            Text("Имя").tag("name"); Text("Размер").tag("size"); Text("Дата").tag("date")
+                        }.pickerStyle(.menu).font(.caption)
+                        Button(deepSearch ? "Глубокий поиск…" : "Найти везде") {
+                            Task { await deepFind() }
+                        }.font(.caption).buttonStyle(.bordered)
+                    }.padding(.horizontal, 10).padding(.bottom, 4)
+                }
                 if !ssh.transferText.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ssh.transferText).font(.caption)
@@ -141,6 +214,10 @@ struct FilesView: View {
                             Button("Открыть в редакторе") { editing = f }
                             Button("Скачать") { Task { shareURL = try? await ssh.download(f) } }
                         }
+                        Button("Копировать в…") { copyTarget = f; destText = f.path + ".copy" }
+                        Button("Переместить в…") { copyTarget = f; destText = f.path }
+                        Button("Права chmod") { chmodTarget = f; chmodText = f.permText }
+                        Button("Информация") { infoFile = f }
                         Button("Переименовать") { renaming = f; renameText = f.name }
                         Button("Копировать путь") { UIPasteboard.general.string = f.path }
                         Button("В избранное") {
@@ -160,6 +237,16 @@ struct FilesView: View {
                     Toggle("Скрытые файлы", isOn: $showHidden)
                     ForEach(store.favorites, id: \.self) { fav in
                         Button(fav) { go(fav) }
+                    }
+                    if !store.recentFiles.isEmpty {
+                        Section("Недавние файлы") {
+                            ForEach(store.recentFiles.prefix(10), id: \.self) { recent in
+                                Button(recent) {
+                                    editing = RemoteFile(name: (recent as NSString).lastPathComponent,
+                                                         path: recent, isDirectory: false, size: 0, permissions: 0o644, modified: nil)
+                                }
+                            }
+                        }
                     }
                 } label: { Image(systemName: "plus.circle") }
             }
@@ -198,6 +285,33 @@ struct FilesView: View {
                 }
                 Button("Отмена", role: .cancel) { deleting = nil }
             }
+            .alert("Копировать / переместить", isPresented: Binding(get: { copyTarget != nil }, set: { if !$0 { copyTarget = nil } })) {
+                TextField("Путь назначения", text: $destText).autocapitalization(.none)
+                Button("Копировать") {
+                    if let f = copyTarget { Task { try? await ssh.copy(f.path, to: destText); await load() } }
+                    copyTarget = nil
+                }
+                Button("Переместить") {
+                    if let f = copyTarget { Task { try? await ssh.move(f.path, to: destText); await load() } }
+                    copyTarget = nil
+                }
+                Button("Отмена", role: .cancel) { copyTarget = nil }
+            }
+            .alert("chmod", isPresented: Binding(get: { chmodTarget != nil }, set: { if !$0 { chmodTarget = nil } })) {
+                TextField("644 / 755 / 600", text: $chmodText).keyboardType(.numberPad)
+                Button("Применить") {
+                    if let f = chmodTarget { Task { try? await ssh.chmod(f.path, mode: chmodText); await load() } }
+                    chmodTarget = nil
+                }
+                Button("Отмена", role: .cancel) { chmodTarget = nil }
+            }
+            .alert(infoFile?.name ?? "Файл", isPresented: Binding(get: { infoFile != nil }, set: { if !$0 { infoFile = nil } })) {
+                Button("Готово", role: .cancel) { infoFile = nil }
+            } message: {
+                if let f = infoFile {
+                    Text("\(f.path)\nРазмер: \(f.sizeText)\nПрава: \(f.permText)\nИзменён: \(f.modified?.formatted() ?? "—")")
+                }
+            }
             .sheet(item: $editing) { f in EditorView(file: f) }
             .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { shareURL = $0?.url })) { item in
                 ShareSheet(url: item.url)
@@ -219,6 +333,18 @@ struct FilesView: View {
         }
     }
     func go(_ p: String) { path = p; Task { await load() } }
+    func deepFind() async {
+        guard ssh.connected, !search.isEmpty else { error = "Введи текст поиска сверху"; return }
+        deepSearch = true
+        let out = await ssh.execSafe("find \(shellQuote(path)) -maxdepth 6 -iname \(shellQuote("*" + search + "*")) 2>/dev/null | head -100")
+        let found = out.components(separatedBy: "\n").filter { $0.hasPrefix("/") }
+        files = found.map { full in
+            RemoteFile(name: (full as NSString).lastPathComponent, path: full,
+                       isDirectory: false, size: 0, permissions: 0o644, modified: nil)
+        }
+        error = found.isEmpty ? "Ничего не найдено глубже" : "Найдено везде: \(found.count)"
+        deepSearch = false
+    }
     func load() async {
         guard ssh.connected else { error = "Сначала подключи сервер"; return }
         loading = true; error = ""
@@ -261,6 +387,11 @@ struct EditorView: View {
     @State private var status = "Загрузка…"
     @State private var search = ""
     @State private var fontSize: Double = 13
+    @State private var replaceText = ""
+    @State private var loadedHash = 0
+    @State private var conflictWarned = false
+    @State private var makeBackup = true
+    @EnvironmentObject var store: ProfileStore
     var dirty: Bool { text != original }
     var body: some View {
         NavigationStack {
@@ -280,6 +411,17 @@ struct EditorView: View {
                             .font(.caption).foregroundStyle(.cyan)
                     }
                 }.padding(.horizontal, 10)
+                HStack {
+                    Image(systemName: "arrow.2.squarepath")
+                    TextField("Заменить на", text: $replaceText).autocapitalization(.none)
+                    Button("Заменить всё") {
+                        if !search.isEmpty {
+                            text = text.replacingOccurrences(of: search, with: replaceText)
+                            status = "Заменено, не сохранено"
+                        }
+                    }.font(.caption).disabled(search.isEmpty)
+                    Toggle("Бэкап .bak", isOn: $makeBackup).font(.caption).fixedSize()
+                }.padding(.horizontal, 10).padding(.bottom, 4)
                 ZStack(alignment: .topLeading) {
                     Text(highlighted)
                         .font(.system(size: fontSize, design: .monospaced))
@@ -307,6 +449,8 @@ struct EditorView: View {
                 do {
                     text = try await ssh.readFile(file.path)
                     original = text
+                    loadedHash = simpleHash(text)
+                    store.addRecent(file.path)
                     status = file.path
                 } catch { status = "Ошибка: \(error.localizedDescription)" }
             }
@@ -315,7 +459,19 @@ struct EditorView: View {
     func save() async {
         status = "Сохранение…"
         do {
+            // Conflict check: file changed on server since load
+            if !conflictWarned, let remote = try? await ssh.readFile(file.path),
+               simpleHash(remote) != loadedHash {
+                conflictWarned = true
+                status = "⚠️ Файл изменился на сервере! Нажми Сохранить ещё раз, чтобы перезаписать"
+                return
+            }
+            if makeBackup {
+                _ = await ssh.execSafe("cp -a \(shellQuote(file.path)) \(shellQuote(file.path + ".bak")) 2>/dev/null; true")
+            }
             try await ssh.writeFile(file.path, text: text)
+            loadedHash = simpleHash(text)
+            conflictWarned = false
             original = text
             status = "Сохранено на сервер"
         } catch { status = "Ошибка: \(error.localizedDescription)" }
@@ -333,6 +489,7 @@ struct EditorView: View {
                 searchRange = r.upperBound..<result.endIndex
             }
         }
+        highlightExtra(&result, text: text)
         return result
     }
 }
