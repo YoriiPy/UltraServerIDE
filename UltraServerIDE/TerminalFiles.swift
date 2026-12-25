@@ -142,6 +142,7 @@ struct FilesView: View {
     @State private var chmodText = "644"
     @State private var infoFile: RemoteFile?
     @State private var deepSearch = false
+    @State private var toolOutput = ""
     var shown: [RemoteFile] {
         let filtered = files.filter { (showHidden || !$0.name.hasPrefix(".")) &&
             (search.isEmpty || $0.name.lowercased().contains(search.lowercased())) }
@@ -218,6 +219,28 @@ struct FilesView: View {
                         Button("Переместить в…") { copyTarget = f; destText = f.path }
                         Button("Права chmod") { chmodTarget = f; chmodText = f.permText }
                         Button("Информация") { infoFile = f }
+                        Button("SHA-256") {
+                            Task { toolOutput = await ssh.execSafe("sha256sum \(shellQuote(f.path))") }
+                        }
+                        Button("Хвост файла") {
+                            Task { toolOutput = await ssh.execSafe("tail -n 80 \(shellQuote(f.path))") }
+                        }
+                        Button("Запаковать tar.gz") {
+                            Task {
+                                toolOutput = await ssh.execSafe("tar -czf \(shellQuote(f.path + ".tar.gz")) -C \(shellQuote(parentPath(f.path))) \(shellQuote(f.name)) && ls -lh \(shellQuote(f.path + ".tar.gz"))")
+                                await load()
+                            }
+                        }
+                        if f.name.hasSuffix(".tar.gz") || f.name.hasSuffix(".tgz") || f.name.hasSuffix(".zip") {
+                            Button("Распаковать") {
+                                Task {
+                                    toolOutput = await ssh.execSafe(f.name.hasSuffix(".zip")
+                                        ? "cd \(shellQuote(parentPath(f.path))) && unzip -o \(shellQuote(f.name)) | tail -20"
+                                        : "tar -xzf \(shellQuote(f.path)) -C \(shellQuote(parentPath(f.path))) && echo OK")
+                                    await load()
+                                }
+                            }
+                        }
                         Button("Переименовать") { renaming = f; renameText = f.name }
                         Button("Копировать путь") { UIPasteboard.general.string = f.path }
                         Button("В избранное") {
@@ -312,6 +335,10 @@ struct FilesView: View {
                     Text("\(f.path)\nРазмер: \(f.sizeText)\nПрава: \(f.permText)\nИзменён: \(f.modified?.formatted() ?? "—")")
                 }
             }
+            .alert("Результат", isPresented: Binding(get: { !toolOutput.isEmpty }, set: { if !$0 { toolOutput = "" } })) {
+                Button("Копировать") { UIPasteboard.general.string = toolOutput }
+                Button("Готово", role: .cancel) { toolOutput = "" }
+            } message: { Text(String(toolOutput.prefix(1500))) }
             .sheet(item: $editing) { f in EditorView(file: f) }
             .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { shareURL = $0?.url })) { item in
                 ShareSheet(url: item.url)
@@ -421,6 +448,20 @@ struct EditorView: View {
                         }
                     }.font(.caption).disabled(search.isEmpty)
                     Toggle("Бэкап .bak", isOn: $makeBackup).font(.caption).fixedSize()
+                    Button("JSON") {
+                        if let data = text.data(using: .utf8),
+                           let obj = try? JSONSerialization.jsonObject(with: data),
+                           let pretty = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys]),
+                           let str = String(data: pretty, encoding: .utf8) {
+                            text = str; status = "JSON отформатирован"
+                        } else { status = "Не валидный JSON" }
+                    }.font(.caption)
+                    Button("Trim") {
+                        text = text.components(separatedBy: "\n").map {
+                            $0.replacingOccurrences(of: "[ \t]+$", with: "", options: .regularExpression)
+                        }.joined(separator: "\n")
+                        status = "Пробелы в концах строк убраны"
+                    }.font(.caption)
                 }.padding(.horizontal, 10).padding(.bottom, 4)
                 ZStack(alignment: .topLeading) {
                     Text(highlighted)

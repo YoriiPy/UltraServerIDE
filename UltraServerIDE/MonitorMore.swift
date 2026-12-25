@@ -122,9 +122,15 @@ struct MoreView: View {
                 NavigationLink("🧠 ИИ сервера") { ServerAIView() }
                 NavigationLink("🧪 ИИ-тестер") { AITesterView() }
                 NavigationLink("Процессы и службы") { ProcessesView() }
-                NavigationLink("Docker") { DockerView() }
+                NavigationLink("Docker") { DockerActionsView() }
                 NavigationLink("Git проекта") { GitView() }
                 NavigationLink("Проекты и команды") { ProjectsView() }
+                NavigationLink("Палитра команд") { PaletteView() }
+                NavigationLink("Логи") { LogViewerView() }
+                NavigationLink("Сниппеты") { SnippetsView() }
+                NavigationLink("Cron") { CronView() }
+                NavigationLink("Сеть") { NetworkToolsView() }
+                NavigationLink("Бэкап профилей") { BackupProfilesView() }
                 NavigationLink("Настройки и безопасность") { SettingsView() }
             }
             .navigationTitle("Ещё")
@@ -243,6 +249,8 @@ struct GitView: View {
                     gitBtn("Ветки", "branch -a")
                     gitBtn("Stash", "stash list")
                     gitBtn("Статус файлов", "status")
+                    gitBtn("Stash push", "stash push -m ultra")
+                    gitBtn("Stash pop", "stash pop")
                 }
                 HStack {
                     TextField("Сообщение коммита", text: $message)
@@ -372,7 +380,7 @@ struct SettingsView: View {
                 }
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 3")
+                LabeledContent("Версия", value: "1.0.0 build 4")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
