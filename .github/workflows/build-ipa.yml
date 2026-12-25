@@ -10,7 +10,7 @@ permissions:
   contents: write
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -46,7 +46,7 @@ jobs:
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry UltraServerIDE.ipa Payload
-          cp UltraServerIDE.ipa UltraServerIDE-build22.ipa
+          cp UltraServerIDE.ipa UltraServerIDE-build23.ipa
           du -h UltraServerIDE.ipa
       - uses: actions/upload-artifact@v4
         with:
@@ -58,8 +58,8 @@ jobs:
         with:
           tag_name: v1.0.5
           name: UltraServerIDE 1.0.5
-          body: "UltraServerIDE 1.0.5 build 22. Terminal input fixed, PTY prompt watchdog, labeled key bar, home buttons grid, files search on top, no ghost titles, secrets masked in process output."
-          files: UltraServerIDE-build22.ipa
+          body: "UltraServerIDE 1.0.5 build 23. Terminal input fixed, PTY prompt watchdog, labeled key bar, home buttons grid, files search on top, no ghost titles, secrets masked in process output."
+          files: UltraServerIDE-build23.ipa
       - name: Build tests (non-blocking)
         continue-on-error: true
         run: |
