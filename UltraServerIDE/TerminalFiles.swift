@@ -55,32 +55,38 @@ struct TerminalView: View {
                     }.padding(.horizontal, 8).padding(.vertical, 6)
                 }
                 HStack(spacing: 6) {
-                    key("ESC") { ssh.sendBytes([27]) }
-                    key("TAB") { ssh.sendBytes([9]) }
-                    key(ctrl ? "CTRL✓" : "CTRL") { ctrl.toggle() }
-                    key("^C") { ssh.sendBytes([3]) }
-                    key("^D") { ssh.sendBytes([4]) }
-                    key("^L") { ssh.sendBytes([12]) }
-                    key("↑") { ssh.sendBytes([27, 91, 65]) }
-                    key("↓") { ssh.sendBytes([27, 91, 66]) }
-                    key("←") { ssh.sendBytes([27, 91, 68]) }
-                    key("→") { ssh.sendBytes([27, 91, 67]) }
-                    key("/") { input += "/" }
-                    key("-") { input += "-" }
-                    key("|") { input += "|" }
-                    key("~") { input += "~" }
-                    key("{") { input += "{" }
-                    key("}") { input += "}" }
-                    key("[") { input += "[" }
-                    key("]") { input += "]" }
-                    key("(") { input += "(" }
-                    key(")") { input += ")" }
-                    key("\"") { input += "\"" }
-                    key("'") { input += "'" }
-                    key(";") { input += ";" }
-                    key(":") { input += ":" }
-                    key("_") { input += "_" }
-                    key("ALT") { ssh.sendBytes([27]) }
+                    Group {
+                        key("ESC") { ssh.sendBytes([27]) }
+                        key("TAB") { ssh.sendBytes([9]) }
+                        key(ctrl ? "CTRL✓" : "CTRL") { ctrl.toggle() }
+                        key("^C") { ssh.sendBytes([3]) }
+                        key("^D") { ssh.sendBytes([4]) }
+                        key("^L") { ssh.sendBytes([12]) }
+                        key("↑") { ssh.sendBytes([27, 91, 65]) }
+                        key("↓") { ssh.sendBytes([27, 91, 66]) }
+                        key("←") { ssh.sendBytes([27, 91, 68]) }
+                    }
+                    Group {
+                        key("→") { ssh.sendBytes([27, 91, 67]) }
+                        key("/") { input += "/" }
+                        key("-") { input += "-" }
+                        key("|") { input += "|" }
+                        key("~") { input += "~" }
+                        key("{") { input += "{" }
+                        key("}") { input += "}" }
+                        key("[") { input += "[" }
+                        key("]") { input += "]" }
+                    }
+                    Group {
+                        key("(") { input += "(" }
+                        key(")") { input += ")" }
+                        key("\"") { input += "\"" }
+                        key("'") { input += "'" }
+                        key(";") { input += ";" }
+                        key(":") { input += ":" }
+                        key("_") { input += "_" }
+                        key("ALT") { ssh.sendBytes([27]) }
+                    }
                 }.padding(.horizontal, 8)
                 HStack {
                     TextField("Команда", text: $input)
@@ -163,7 +169,48 @@ struct FilesView: View {
         return parts
     }
     var body: some View {
-        NavigationStack {
+        NavigationStack { content }
+    }
+    var content: some View {
+        mainContent
+            .navigationTitle("Файлы")
+            .toolbar { fileMenu }
+            .task {
+                if ssh.connected {
+                    path = ssh.profile?.startPath == "~" || ssh.profile?.startPath.isEmpty == true
+                        ? await ssh.homePath() : (ssh.profile?.startPath ?? "/root")
+                    await load()
+                }
+            }
+            .modifier(FilesAlerts(
+                showNewFolder: $showNewFolder, showNewFile: $showNewFile, newName: $newName,
+                renaming: $renaming, renameText: $renameText, deleting: $deleting,
+                copyTarget: $copyTarget, destText: $destText, chmodTarget: $chmodTarget,
+                chmodText: $chmodText, infoFile: $infoFile, toolOutput: $toolOutput,
+                previewImage: $previewImage, editing: $editing, shareURL: $shareURL,
+                showImporter: $showImporter,
+                onNewFolder: { name in Task { try? await ssh.mkdir(joinPath(path, name)); await load() } },
+                onNewFile: { name in Task { try? await ssh.writeFile(joinPath(path, name), text: ""); await load() } },
+                onRename: { f, name in Task { try? await ssh.rename(f.path, to: joinPath(parentPath(f.path), name)); await load() } },
+                onDelete: { f in Task { try? await ssh.delete(f); await load() } },
+                onCopy: { f, dest in Task { try? await ssh.copy(f.path, to: dest); await load() } },
+                onMove: { f, dest in Task { try? await ssh.move(f.path, to: dest); await load() } },
+                onChmod: { f, mode in Task { try? await ssh.chmod(f.path, mode: mode); await load() } },
+                onImport: { urls in
+                    Task {
+                        for url in urls {
+                            let ok = url.startAccessingSecurityScopedResource()
+                            if let data = try? Data(contentsOf: url) {
+                                try? await ssh.upload(data: data, name: url.lastPathComponent, toDir: path)
+                            }
+                            if ok { url.stopAccessingSecurityScopedResource() }
+                        }
+                        await load()
+                    }
+                }
+            ))
+    }
+    var mainContent: some View {
             VStack(spacing: 0) {
                 HStack {
                     Button { go(parentPath(path)) } label: { Image(systemName: "arrow.up") }
@@ -199,98 +246,6 @@ struct FilesView: View {
                 List(shown) { f in fileRow(f) }
                 .searchable(text: $search, prompt: "Поиск в папке")
             }
-            .navigationTitle("Файлы")
-            .toolbar { fileMenu }
-            .task {
-                if ssh.connected {
-                    path = ssh.profile?.startPath == "~" || ssh.profile?.startPath.isEmpty == true
-                        ? await ssh.homePath() : (ssh.profile?.startPath ?? "/root")
-                    await load()
-                }
-            }
-            .alert("Новая папка", isPresented: $showNewFolder) {
-                TextField("Имя", text: $newName)
-                Button("Создать") { Task { try? await ssh.mkdir(joinPath(path, newName)); newName = ""; await load() } }
-                Button("Отмена", role: .cancel) {}
-            }
-            .alert("Новый файл", isPresented: $showNewFile) {
-                TextField("Имя", text: $newName)
-                Button("Создать") { Task { try? await ssh.writeFile(joinPath(path, newName), text: ""); newName = ""; await load() } }
-                Button("Отмена", role: .cancel) {}
-            }
-            .alert("Переименовать", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Имя", text: $renameText)
-                Button("Готово") {
-                    if let f = renaming {
-                        Task { try? await ssh.rename(f.path, to: joinPath(parentPath(f.path), renameText)); await load() }
-                    }
-                    renaming = nil
-                }
-                Button("Отмена", role: .cancel) { renaming = nil }
-            }
-            .confirmationDialog("Удалить \(deleting?.name ?? "")?",
-                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
-                Button("Удалить навсегда", role: .destructive) {
-                    if let f = deleting { Task { try? await ssh.delete(f); await load() } }
-                    deleting = nil
-                }
-                Button("Отмена", role: .cancel) { deleting = nil }
-            }
-            .alert("Копировать / переместить", isPresented: Binding(get: { copyTarget != nil }, set: { if !$0 { copyTarget = nil } })) {
-                TextField("Путь назначения", text: $destText).autocapitalization(.none)
-                Button("Копировать") {
-                    if let f = copyTarget { Task { try? await ssh.copy(f.path, to: destText); await load() } }
-                    copyTarget = nil
-                }
-                Button("Переместить") {
-                    if let f = copyTarget { Task { try? await ssh.move(f.path, to: destText); await load() } }
-                    copyTarget = nil
-                }
-                Button("Отмена", role: .cancel) { copyTarget = nil }
-            }
-            .alert("chmod", isPresented: Binding(get: { chmodTarget != nil }, set: { if !$0 { chmodTarget = nil } })) {
-                TextField("644 / 755 / 600", text: $chmodText).keyboardType(.numberPad)
-                Button("Применить") {
-                    if let f = chmodTarget { Task { try? await ssh.chmod(f.path, mode: chmodText); await load() } }
-                    chmodTarget = nil
-                }
-                Button("Отмена", role: .cancel) { chmodTarget = nil }
-            }
-            .alert(infoFile?.name ?? "Файл", isPresented: Binding(get: { infoFile != nil }, set: { if !$0 { infoFile = nil } })) {
-                Button("Готово", role: .cancel) { infoFile = nil }
-            } message: {
-                if let f = infoFile {
-                    Text("\(f.path)\nРазмер: \(f.sizeText)\nПрава: \(f.permText)\nИзменён: \(f.modified?.formatted() ?? "—")")
-                }
-            }
-            .alert("Результат", isPresented: Binding(get: { !toolOutput.isEmpty }, set: { if !$0 { toolOutput = "" } })) {
-                Button("Копировать") { UIPasteboard.general.string = toolOutput }
-                Button("Готово", role: .cancel) { toolOutput = "" }
-            } message: { Text(String(toolOutput.prefix(1500))) }
-            .sheet(isPresented: Binding(get: { previewImage != nil }, set: { if !$0 { previewImage = nil } })) {
-                if let img = previewImage {
-                    Image(uiImage: img).resizable().scaledToFit().padding()
-                }
-            }
-            .sheet(item: $editing) { f in EditorView(file: f) }
-            .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { shareURL = $0?.url })) { item in
-                ShareSheet(url: item.url)
-            }
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
-                if case .success(let urls) = result {
-                    Task {
-                        for url in urls {
-                            let ok = url.startAccessingSecurityScopedResource()
-                            if let data = try? Data(contentsOf: url) {
-                                try? await ssh.upload(data: data, name: url.lastPathComponent, toDir: path)
-                            }
-                            if ok { url.stopAccessingSecurityScopedResource() }
-                        }
-                        await load()
-                    }
-                }
-            }
-        }
     }
     @ViewBuilder func fileRow(_ f: RemoteFile) -> some View {
                 HStack {
@@ -410,6 +365,105 @@ struct FilesView: View {
         case "sh": return "terminal"
         default: return "doc"
         }
+    }
+}
+
+struct FilesAlerts: ViewModifier {
+    @Binding var showNewFolder: Bool
+    @Binding var showNewFile: Bool
+    @Binding var newName: String
+    @Binding var renaming: RemoteFile?
+    @Binding var renameText: String
+    @Binding var deleting: RemoteFile?
+    @Binding var copyTarget: RemoteFile?
+    @Binding var destText: String
+    @Binding var chmodTarget: RemoteFile?
+    @Binding var chmodText: String
+    @Binding var infoFile: RemoteFile?
+    @Binding var toolOutput: String
+    @Binding var previewImage: UIImage?
+    @Binding var editing: RemoteFile?
+    @Binding var shareURL: URL?
+    @Binding var showImporter: Bool
+    var onNewFolder: (String) -> Void
+    var onNewFile: (String) -> Void
+    var onRename: (RemoteFile, String) -> Void
+    var onDelete: (RemoteFile) -> Void
+    var onCopy: (RemoteFile, String) -> Void
+    var onMove: (RemoteFile, String) -> Void
+    var onChmod: (RemoteFile, String) -> Void
+    var onImport: ([URL]) -> Void
+    func body(content: Content) -> some View {
+        content
+            .alert("Новая папка", isPresented: $showNewFolder) {
+                TextField("Имя", text: $newName)
+                Button("Создать") { onNewFolder(newName); newName = "" }
+                Button("Отмена", role: .cancel) {}
+            }
+            .alert("Новый файл", isPresented: $showNewFile) {
+                TextField("Имя", text: $newName)
+                Button("Создать") { onNewFile(newName); newName = "" }
+                Button("Отмена", role: .cancel) {}
+            }
+            .alert("Переименовать", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Имя", text: $renameText)
+                Button("Готово") {
+                    if let f = renaming { onRename(f, renameText) }
+                    renaming = nil
+                }
+                Button("Отмена", role: .cancel) { renaming = nil }
+            }
+            .confirmationDialog("Удалить \(deleting?.name ?? "")?",
+                                isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("Удалить навсегда", role: .destructive) {
+                    if let f = deleting { onDelete(f) }
+                    deleting = nil
+                }
+                Button("Отмена", role: .cancel) { deleting = nil }
+            }
+            .alert("Копировать / переместить", isPresented: Binding(get: { copyTarget != nil }, set: { if !$0 { copyTarget = nil } })) {
+                TextField("Путь назначения", text: $destText).autocapitalization(.none)
+                Button("Копировать") {
+                    if let f = copyTarget { onCopy(f, destText) }
+                    copyTarget = nil
+                }
+                Button("Переместить") {
+                    if let f = copyTarget { onMove(f, destText) }
+                    copyTarget = nil
+                }
+                Button("Отмена", role: .cancel) { copyTarget = nil }
+            }
+            .alert("chmod", isPresented: Binding(get: { chmodTarget != nil }, set: { if !$0 { chmodTarget = nil } })) {
+                TextField("644 / 755 / 600", text: $chmodText).keyboardType(.numberPad)
+                Button("Применить") {
+                    if let f = chmodTarget { onChmod(f, chmodText) }
+                    chmodTarget = nil
+                }
+                Button("Отмена", role: .cancel) { chmodTarget = nil }
+            }
+            .alert(infoFile?.name ?? "Файл", isPresented: Binding(get: { infoFile != nil }, set: { if !$0 { infoFile = nil } })) {
+                Button("Готово", role: .cancel) { infoFile = nil }
+            } message: {
+                if let f = infoFile {
+                    Text("\(f.path)\nРазмер: \(f.sizeText)\nПрава: \(f.permText)\nИзменён: \(f.modified?.formatted() ?? "—")")
+                }
+            }
+            .alert("Результат", isPresented: Binding(get: { !toolOutput.isEmpty }, set: { if !$0 { toolOutput = "" } })) {
+                Button("Копировать") { UIPasteboard.general.string = toolOutput }
+                Button("Готово", role: .cancel) { toolOutput = "" }
+            } message: { Text(String(toolOutput.prefix(1500))) }
+            .sheet(isPresented: Binding(get: { previewImage != nil }, set: { if !$0 { previewImage = nil } })) {
+                if let img = previewImage {
+                    Image(uiImage: img).resizable().scaledToFit().padding()
+                }
+            }
+            .sheet(item: $editing) { f in EditorView(file: f) }
+            .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { shareURL = $0?.url })) { item in
+                ShareSheet(url: item.url)
+            }
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { result in
+                if case .success(let urls) = result { onImport(urls) }
+            }
     }
 }
 
