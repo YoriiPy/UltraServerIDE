@@ -14,6 +14,7 @@ struct MonitorView: View {
     @State private var swapUsed: Double = 0
     @State private var swapTotal: Double = 1
     @AppStorage("monitorInterval") private var interval = 3
+    @AppStorage("alertThreshold") private var alertThreshold = 90
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -24,6 +25,12 @@ struct MonitorView: View {
                     }
                     metric("RAM", value: ramTotal > 0 ? ramUsed / ramTotal : 0,
                            text: "\(Int(ramUsed)) / \(Int(ramTotal)) МБ", color: .purple)
+                    if cpu * 100 >= Double(alertThreshold) || (ramTotal > 0 && ramUsed / ramTotal * 100 >= Double(alertThreshold)) {
+                        GlassCard {
+                            Text("⚠️ Нагрузка выше порога \(alertThreshold)%: CPU \(Int(cpu * 100))%, RAM \(ramTotal > 0 ? Int(ramUsed / ramTotal * 100) : 0)%")
+                                .foregroundStyle(.red).bold()
+                        }
+                    }
                     metric("Swap", value: swapTotal > 0 ? swapUsed / swapTotal : 0,
                            text: "\(Int(swapUsed)) / \(Int(swapTotal)) МБ", color: .red)
                     Sparkline(values: ramHistory, color: .purple).padding(.horizontal, 14)
@@ -131,6 +138,8 @@ struct MoreView: View {
                 NavigationLink("Cron") { CronView() }
                 NavigationLink("Сеть") { NetworkToolsView() }
                 NavigationLink("Бэкап профилей") { BackupProfilesView() }
+                NavigationLink("SSH ключ сгенерировать") { KeyGenView() }
+                NavigationLink("Импорт SSH config") { SSHConfigImportView() }
                 NavigationLink("Настройки и безопасность") { SettingsView() }
             }
             .navigationTitle("Ещё")
@@ -355,6 +364,7 @@ struct SettingsView: View {
     @AppStorage("theme") private var theme = "dark"
     @AppStorage("terminalFont") private var terminalFont = 12.0
     @AppStorage("monitorInterval") private var interval = 3
+    @AppStorage("alertThreshold") private var alertThreshold = 90
     var body: some View {
         List {
             Section("Безопасность") {
@@ -381,9 +391,10 @@ struct SettingsView: View {
                 Picker("Мониторинг", selection: $interval) {
                     Text("2 с").tag(2); Text("3 с").tag(3); Text("5 с").tag(5); Text("10 с").tag(10)
                 }
+                Stepper("Порог алерта CPU/RAM: \(alertThreshold)%", value: $alertThreshold, in: 50...99, step: 5)
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 5")
+                LabeledContent("Версия", value: "1.0.0 build 6")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {

@@ -143,6 +143,7 @@ struct FilesView: View {
     @State private var infoFile: RemoteFile?
     @State private var deepSearch = false
     @State private var toolOutput = ""
+    @State private var previewImage: UIImage?
     var shown: [RemoteFile] {
         let filtered = files.filter { (showHidden || !$0.name.hasPrefix(".")) &&
             (search.isEmpty || $0.name.lowercased().contains(search.lowercased())) }
@@ -219,6 +220,16 @@ struct FilesView: View {
                         Button("Переместить в…") { copyTarget = f; destText = f.path }
                         Button("Права chmod") { chmodTarget = f; chmodText = f.permText }
                         Button("Информация") { infoFile = f }
+                        if ["png","jpg","jpeg","gif","webp"].contains((f.name as NSString).pathExtension.lowercased()) {
+                            Button("Превью картинки") {
+                                Task {
+                                    if let url = try? await ssh.download(f),
+                                       let data = try? Data(contentsOf: url) {
+                                        previewImage = UIImage(data: data)
+                                    }
+                                }
+                            }
+                        }
                         Button("SHA-256") {
                             Task { toolOutput = await ssh.execSafe("sha256sum \(shellQuote(f.path))") }
                         }
@@ -339,6 +350,11 @@ struct FilesView: View {
                 Button("Копировать") { UIPasteboard.general.string = toolOutput }
                 Button("Готово", role: .cancel) { toolOutput = "" }
             } message: { Text(String(toolOutput.prefix(1500))) }
+            .sheet(isPresented: Binding(get: { previewImage != nil }, set: { if !$0 { previewImage = nil } })) {
+                if let img = previewImage {
+                    Image(uiImage: img).resizable().scaledToFit().padding()
+                }
+            }
             .sheet(item: $editing) { f in EditorView(file: f) }
             .sheet(item: Binding(get: { shareURL.map { ShareItem(url: $0) } }, set: { shareURL = $0?.url })) { item in
                 ShareSheet(url: item.url)
