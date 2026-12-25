@@ -1,5 +1,4 @@
 import XCTest
-@testable import UltraServerIDE
 
 final class UltraServerIDETests: XCTestCase {
     func testShellQuote() {

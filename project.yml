@@ -34,7 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultraserveride
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "11"
+        CURRENT_PROJECT_VERSION: "12"
         ARCHS: arm64
         VALID_ARCHS: arm64
         SWIFT_VERSION: "5.9"
@@ -50,8 +50,16 @@ targets:
     platform: iOS
     sources:
       - path: UltraServerIDETests
+      - path: UltraServerIDE/Models.swift
+      - path: UltraServerIDE/Enhancements.swift
+      - path: UltraServerIDE/ServerAI.swift
+      - path: UltraServerIDE/SSHService.swift
+      - path: UltraServerIDE/TerminalFiles.swift
+      - path: UltraServerIDE/MonitorMore.swift
+      - path: UltraServerIDE/Tools.swift
+      - path: UltraServerIDE/KeyGen.swift
     dependencies:
-      - target: UltraServerIDE
+      - package: Citadel
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultraserveride.tests
