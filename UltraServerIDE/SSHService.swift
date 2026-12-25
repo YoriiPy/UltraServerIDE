@@ -4,6 +4,8 @@ import NIOCore
 import NIOSSH
 import Crypto
 
+struct HostKeyChangedError: Error {}
+
 // TOFU host-key pinning: first connect remembers the key, later mismatch fails.
 final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
     private let pinKey: String
@@ -15,7 +17,7 @@ final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDelegate, @unc
             if saved == fingerprint {
                 validationCompletePromise.succeed(())
             } else {
-                validationCompletePromise.fail(InvalidHostKey())
+                validationCompletePromise.fail(HostKeyChangedError())
             }
         } else {
             defaults.set(fingerprint, forKey: pinKey)
@@ -83,7 +85,7 @@ final class SSHService: ObservableObject {
             terminalText = ""
             startPTY()
         } catch {
-            status = error is InvalidHostKey ? "⚠️ Host key изменился! Возможна подмена сервера. Сброс пинов в Настройках, если сервер правда новый." : "Ошибка: \(error.localizedDescription)"
+            status = error is HostKeyChangedError ? "⚠️ Host key изменился! Возможна подмена сервера. Сброс пинов в Настройках, если сервер правда новый." : "Ошибка: \(error.localizedDescription)"
             connected = false
         }
         connecting = false
@@ -147,7 +149,12 @@ final class SSHService: ObservableObject {
                 ) { inbound, outbound in
                     await MainActor.run { self?.ptyWriter = { buf in try await outbound.write(buf) } }
                     for try await chunk in inbound {
-                        let text = String(buffer: chunk)
+                        let buffer: ByteBuffer
+                        switch chunk {
+                        case .stdout(let b): buffer = b
+                        case .stderr(let b): buffer = b
+                        }
+                        let text = String(buffer: buffer)
                         await MainActor.run {
                             guard let self else { return }
                             self.terminalText += text
