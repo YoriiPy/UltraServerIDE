@@ -112,8 +112,14 @@ struct HomeView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("Серверы").font(.headline).foregroundStyle(.white)
                             if store.profiles.isEmpty {
-                                Text("Добавь сервер во вкладке «Серверы». Пароль или ключ хранится только в Keychain.")
-                                    .foregroundStyle(.white.opacity(0.7))
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text("1. Добавь сервер во вкладке «Серверы»").foregroundStyle(.white.opacity(0.85))
+                                    Text("2. Или сгенерируй SSH-ключ в «Ещё» и добавь публичный на сервер").foregroundStyle(.white.opacity(0.85))
+                                    Text("3. Подключись и открой Терминал, Файлы или ИИ-тестер").foregroundStyle(.white.opacity(0.85))
+                                    Text("Пароль и ключ хранятся только в Keychain, Face ID на входе.")
+                                        .font(.caption).foregroundStyle(.white.opacity(0.6))
+                                    Button("Добавить сервер") { tab = 1 }.buttonStyle(.borderedProminent)
+                                }
                             }
                             ForEach(store.profiles) { p in
                                 HStack {

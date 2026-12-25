@@ -479,7 +479,14 @@ struct EditorView: View {
                         status = "Пробелы в концах строк убраны"
                     }.font(.caption)
                 }.padding(.horizontal, 10).padding(.bottom, 4)
-                ZStack(alignment: .topLeading) {
+                HStack(alignment: .top, spacing: 0) {
+                    Text((1...max(text.components(separatedBy: "\n").count, 1)).map(String.init).joined(separator: "\n"))
+                        .font(.system(size: fontSize, design: .monospaced))
+                        .foregroundStyle(.gray)
+                        .multilineTextAlignment(.trailing)
+                        .padding(.top, 12).padding(.leading, 6)
+                        .frame(width: 42, alignment: .trailing)
+                    ZStack(alignment: .topLeading) {
                     Text(highlighted)
                         .font(.system(size: fontSize, design: .monospaced))
                         .padding(12)
@@ -491,6 +498,7 @@ struct EditorView: View {
                         .autocapitalization(.none)
                         .autocorrectionDisabled()
                         .padding(4)
+                    }
                 }
                 .background(Color.black.opacity(0.85))
             }
