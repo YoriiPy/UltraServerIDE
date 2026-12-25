@@ -119,6 +119,8 @@ struct MoreView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink("🧠 ИИ сервера") { ServerAIView() }
+                NavigationLink("🧪 ИИ-тестер") { AITesterView() }
                 NavigationLink("Процессы и службы") { ProcessesView() }
                 NavigationLink("Docker") { DockerView() }
                 NavigationLink("Git проекта") { GitView() }
@@ -370,7 +372,7 @@ struct SettingsView: View {
                 }
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 2")
+                LabeledContent("Версия", value: "1.0.0 build 3")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
