@@ -263,27 +263,7 @@ struct FilesView: View {
                 .searchable(text: $search, prompt: "Поиск в папке")
             }
             .navigationTitle("Файлы")
-            .toolbar {
-                Menu {
-                    Button("Новая папка") { showNewFolder = true }
-                    Button("Новый файл") { showNewFile = true }
-                    Button("Загрузить с iPhone") { showImporter = true }
-                    Toggle("Скрытые файлы", isOn: $showHidden)
-                    ForEach(store.favorites, id: \.self) { fav in
-                        Button(fav) { go(fav) }
-                    }
-                    if !store.recentFiles.isEmpty {
-                        Section("Недавние файлы") {
-                            ForEach(store.recentFiles.prefix(10), id: \.self) { recent in
-                                Button(recent) {
-                                    editing = RemoteFile(name: (recent as NSString).lastPathComponent,
-                                                         path: recent, isDirectory: false, size: 0, permissions: 0o644, modified: nil)
-                                }
-                            }
-                        }
-                    }
-                } label: { Image(systemName: "plus.circle") }
-            }
+            .toolbar { fileMenu }
             .task {
                 if ssh.connected {
                     path = ssh.profile?.startPath == "~" || ssh.profile?.startPath.isEmpty == true
@@ -374,6 +354,25 @@ struct FilesView: View {
                 }
             }
         }
+    }
+    @ViewBuilder var fileMenu: some View {
+        Menu {
+            Button("Новая папка") { showNewFolder = true }
+            Button("Новый файл") { showNewFile = true }
+            Button("Загрузить с iPhone") { showImporter = true }
+            Toggle("Скрытые файлы", isOn: $showHidden)
+            ForEach(store.favorites, id: \.self) { fav in Button(fav) { go(fav) } }
+            if !store.recentFiles.isEmpty {
+                Section("Недавние файлы") {
+                    ForEach(Array(store.recentFiles.prefix(10)), id: \.self) { recent in
+                        Button(recent) {
+                            editing = RemoteFile(name: (recent as NSString).lastPathComponent,
+                                                 path: recent, isDirectory: false, size: 0, permissions: 0o644, modified: nil)
+                        }
+                    }
+                }
+            }
+        } label: { Image(systemName: "plus.circle") }
     }
     func go(_ p: String) { path = p; Task { await load() } }
     func deepFind() async {
