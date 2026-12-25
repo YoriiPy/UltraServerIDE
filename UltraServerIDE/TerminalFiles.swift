@@ -327,6 +327,12 @@ struct FilesView: View {
                 if !error.isEmpty {
                     Text(error).foregroundStyle(.red).font(.caption).padding(8)
                 }
+                filesSearchBar
+                List(shown) { f in fileRow(f) }
+                .listStyle(.plain)
+            }
+    }
+    var filesSearchBar: some View {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                     TextField("Поиск в папке", text: $search)
@@ -339,9 +345,6 @@ struct FilesView: View {
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                 .padding(.horizontal, 10).padding(.bottom, 6)
-                List(shown) { f in fileRow(f) }
-                .listStyle(.plain)
-            }
     }
     @ViewBuilder func fileRow(_ f: RemoteFile) -> some View {
                 HStack {
@@ -491,6 +494,34 @@ struct FilesAlerts: ViewModifier {
     var onImport: ([URL]) -> Void
     func body(content: Content) -> some View {
         content
+            .modifier(FilesAlertsA(showNewFolder: $showNewFolder, showNewFile: $showNewFile, newName: $newName,
+                renaming: $renaming, renameText: $renameText, deleting: $deleting,
+                copyTarget: $copyTarget, destText: $destText,
+                onNewFolder: onNewFolder, onNewFile: onNewFile, onRename: onRename,
+                onDelete: onDelete, onCopy: onCopy, onMove: onMove))
+            .modifier(FilesAlertsB(chmodTarget: $chmodTarget, chmodText: $chmodText, infoFile: $infoFile,
+                toolOutput: $toolOutput, previewImage: $previewImage, editing: $editing,
+                shareURL: $shareURL, showImporter: $showImporter, onChmod: onChmod, onImport: onImport))
+    }
+}
+
+struct FilesAlertsA: ViewModifier {
+    @Binding var showNewFolder: Bool
+    @Binding var showNewFile: Bool
+    @Binding var newName: String
+    @Binding var renaming: RemoteFile?
+    @Binding var renameText: String
+    @Binding var deleting: RemoteFile?
+    @Binding var copyTarget: RemoteFile?
+    @Binding var destText: String
+    var onNewFolder: (String) -> Void
+    var onNewFile: (String) -> Void
+    var onRename: (RemoteFile, String) -> Void
+    var onDelete: (RemoteFile) -> Void
+    var onCopy: (RemoteFile, String) -> Void
+    var onMove: (RemoteFile, String) -> Void
+    func body(content: Content) -> some View {
+        content
             .alert("Новая папка", isPresented: $showNewFolder) {
                 TextField("Имя", text: $newName)
                 Button("Создать") { onNewFolder(newName); newName = "" }
@@ -529,6 +560,22 @@ struct FilesAlerts: ViewModifier {
                 }
                 Button("Отмена", role: .cancel) { copyTarget = nil }
             }
+    }
+}
+
+struct FilesAlertsB: ViewModifier {
+    @Binding var chmodTarget: RemoteFile?
+    @Binding var chmodText: String
+    @Binding var infoFile: RemoteFile?
+    @Binding var toolOutput: String
+    @Binding var previewImage: UIImage?
+    @Binding var editing: RemoteFile?
+    @Binding var shareURL: URL?
+    @Binding var showImporter: Bool
+    var onChmod: (RemoteFile, String) -> Void
+    var onImport: ([URL]) -> Void
+    func body(content: Content) -> some View {
+        content
             .alert("chmod", isPresented: Binding(get: { chmodTarget != nil }, set: { if !$0 { chmodTarget = nil } })) {
                 TextField("644 / 755 / 600", text: $chmodText).keyboardType(.numberPad)
                 Button("Применить") {

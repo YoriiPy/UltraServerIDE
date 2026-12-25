@@ -46,7 +46,7 @@ jobs:
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry UltraServerIDE.ipa Payload
-          cp UltraServerIDE.ipa UltraServerIDE-build23.ipa
+          cp UltraServerIDE.ipa UltraServerIDE-build24.ipa
           du -h UltraServerIDE.ipa
       - uses: actions/upload-artifact@v4
         with:
@@ -58,8 +58,8 @@ jobs:
         with:
           tag_name: v1.0.5
           name: UltraServerIDE 1.0.5
-          body: "UltraServerIDE 1.0.5 build 23. Terminal input fixed, PTY prompt watchdog, labeled key bar, home buttons grid, files search on top, no ghost titles, secrets masked in process output."
-          files: UltraServerIDE-build23.ipa
+          body: "UltraServerIDE 1.0.5 build 24. Terminal input fixed, PTY prompt watchdog, labeled key bar, home buttons grid, files search on top, no ghost titles, secrets masked in process output."
+          files: UltraServerIDE-build24.ipa
       - name: Build tests (non-blocking)
         continue-on-error: true
         run: |

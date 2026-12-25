@@ -410,7 +410,7 @@ struct SettingsView: View {
                 Stepper("Порог алерта CPU/RAM: \(alertThreshold)%", value: $alertThreshold, in: 50...99, step: 5)
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.5 build 23")
+                LabeledContent("Версия", value: "1.0.5 build 24")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
