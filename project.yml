@@ -34,7 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultraserveride
         MARKETING_VERSION: "1.0.0"
-        CURRENT_PROJECT_VERSION: "10"
+        CURRENT_PROJECT_VERSION: "11"
         ARCHS: arm64
         VALID_ARCHS: arm64
         SWIFT_VERSION: "5.9"
@@ -42,6 +42,7 @@ targets:
         CODE_SIGNING_ALLOWED: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_PREVIEWS: NO
+        ENABLE_TESTABILITY: YES
         SWIFT_OPTIMIZATION_LEVEL: "-O"
         ENABLE_DEBUG_DYLIB: NO
   UltraServerIDETests:
@@ -56,6 +57,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.gasan.ultraserveride.tests
         SWIFT_VERSION: "5.9"
         CODE_SIGNING_ALLOWED: NO
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/UltraServerIDE.app/UltraServerIDE"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
   UltraServerIDE:
     build:
