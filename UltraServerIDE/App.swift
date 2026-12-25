@@ -22,7 +22,8 @@ struct GlassCard<Content: View>: View {
             .padding(14)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 1))
+                .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .cyan.opacity(0.12), .white.opacity(0.05)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
     }
 }
@@ -49,15 +50,24 @@ struct RootView: View {
                 }
                 .task { unlocked = await Keychain.unlock() }
             } else {
-                TabView(selection: $tab) {
-                    HomeView(tab: $tab).tabItem { Label("Главная", systemImage: "house") }.tag(0)
-                    ServersView().tabItem { Label("Серверы", systemImage: "server.rack") }.tag(1)
-                    TerminalView().tabItem { Label("Терминал", systemImage: "terminal") }.tag(2)
-                    FilesView().tabItem { Label("Файлы", systemImage: "folder") }.tag(3)
-                    MonitorView().tabItem { Label("Монитор", systemImage: "gauge") }.tag(4)
-                    MoreView().tabItem { Label("Ещё", systemImage: "ellipsis.circle") }.tag(5)
+                ZStack(alignment: .bottom) {
+                    Group {
+                        switch tab {
+                        case 0: HomeView(tab: $tab)
+                        case 1: ServersView()
+                        case 2: TerminalView()
+                        case 3: FilesView()
+                        case 4: MonitorView()
+                        default: MoreView()
+                        }
+                    }
+                    .padding(.bottom, 64)
+                    GlassTabBar(tab: $tab)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 10)
                 }
                 .tint(.cyan)
+                .sensoryFeedback(.selection, trigger: tab)
             }
         }
     }
@@ -236,5 +246,54 @@ struct ServerForm: View {
                 }
             }
         }
+    }
+}
+
+
+struct GlassTabBar: View {
+    @Binding var tab: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let items: [(String, String)] = [
+        ("house", "Главная"), ("server.rack", "Серверы"), ("terminal", "Терминал"),
+        ("folder", "Файлы"), ("gauge", "Монитор"), ("ellipsis.circle", "Ещё")
+    ]
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { i in
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75)) {
+                        tab = i
+                    }
+                } label: {
+                    VStack(spacing: 2) {
+                        Image(systemName: items[i].0)
+                            .font(.system(size: 17, weight: tab == i ? .bold : .regular))
+                            .scaleEffect(tab == i && !reduceMotion ? 1.12 : 1)
+                        Text(items[i].1).font(.system(size: 9, weight: tab == i ? .bold : .regular))
+                    }
+                    .foregroundStyle(tab == i ? .cyan : .white.opacity(0.65))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 7)
+                    .background {
+                        if tab == i {
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(.cyan.opacity(0.16))
+                                .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                    .strokeBorder(.cyan.opacity(0.35), lineWidth: 1))
+                                .shadow(color: .cyan.opacity(0.35), radius: 8)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(items[i].1)
+                .accessibilityAddTraits(tab == i ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.08)],
+                                         startPoint: .top, endPoint: .bottom), lineWidth: 1))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
     }
 }

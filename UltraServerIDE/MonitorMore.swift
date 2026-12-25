@@ -69,7 +69,7 @@ struct MonitorView: View {
         GlassCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack { Text(title).bold().foregroundStyle(.white); Spacer(); Text(text).foregroundStyle(color) }
-                ProgressView(value: min(max(value, 0), 1)).tint(color)
+                ProgressView(value: min(max(value, 0), 1)).tint(color).animation(.spring(response: 0.5, dampingFraction: 0.8), value: value)
             }
         }
     }
@@ -394,7 +394,7 @@ struct SettingsView: View {
                 Stepper("Порог алерта CPU/RAM: \(alertThreshold)%", value: $alertThreshold, in: 50...99, step: 5)
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 6")
+                LabeledContent("Версия", value: "1.0.0 build 7")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
