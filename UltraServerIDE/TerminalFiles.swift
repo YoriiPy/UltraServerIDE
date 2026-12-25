@@ -533,6 +533,20 @@ struct EditorView: View {
                         }.joined(separator: "\n")
                         status = "Пробелы в концах строк убраны"
                     }.font(.caption)
+                }.padding(.horizontal, 10)
+                HStack(spacing: 8) {
+                    Button("Сортировать строки") {
+                        text = text.components(separatedBy: "\n").sorted().joined(separator: "\n")
+                        status = "Строки отсортированы, не сохранено"
+                    }.font(.caption)
+                    Button("Убрать дубли строк") {
+                        var seen = Set<String>()
+                        text = text.components(separatedBy: "\n").filter { seen.insert($0).inserted }.joined(separator: "\n")
+                        status = "Дубли убраны, не сохранено"
+                    }.font(.caption)
+                    Button("Копировать всё") { UIPasteboard.general.string = text }.font(.caption)
+                    Spacer()
+                    Text("\(text.utf8.count) байт").font(.caption).foregroundStyle(.secondary)
                 }.padding(.horizontal, 10).padding(.bottom, 4)
                 HStack(alignment: .top, spacing: 0) {
                     Text((1...max(text.components(separatedBy: "\n").count, 1)).map(String.init).joined(separator: "\n"))

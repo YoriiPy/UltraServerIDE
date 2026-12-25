@@ -41,4 +41,20 @@ final class UltraServerIDETests: XCTestCase {
         XCTAssertEqual(simpleHash("abc"), simpleHash("abc"))
         XCTAssertNotEqual(simpleHash("abc"), simpleHash("abd"))
     }
+
+    func testGateAndTTL() {
+        var g = OperationGate()
+        XCTAssertTrue(g.reserve("cmd1")); XCTAssertFalse(g.reserve("cmd1"))
+        XCTAssertTrue(g.beginSending("cmd1"))
+        g.recoverAfterRestart(); XCTAssertEqual(g.states["cmd1"], .needsHuman)
+        XCTAssertTrue(GrokGates.confirmAllowed(createdAt: 0, now: 299))
+        XCTAssertFalse(GrokGates.confirmAllowed(createdAt: 0, now: 300))
+    }
+    func testVmSwapParseAndRedact() {
+        let rows = GrokGates.parseVmSwap("/proc/11/status:VmSwap:\t297248 kB\n/proc/22/status:VmSwap:\t10240 kB")
+        XCTAssertEqual(rows.first?.pid, 11)
+        XCTAssertGreaterThan(rows.first?.swapMB ?? 0, 290)
+        XCTAssertFalse(GrokGates.redact("token=abc123").contains("abc123"))
+        XCTAssertFalse(GrokGates.diskOK(freeBytes: 10, fileBytes: 10))
+    }
 }
