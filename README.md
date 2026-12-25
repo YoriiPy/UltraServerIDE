@@ -17,7 +17,7 @@
 - ИИ-тестер: безопасные проверки SSH, exec, SFTP, редактора, PTY, RAM/swap, диска, инструментов, упавших служб, эмуляции и классификатора. Отчёт что сломано и как чинить.
 
 ## Сборка
-GitHub Actions на macos-15: XcodeGen, сборка тестов, unsigned Release build, ad-hoc подпись, IPA в релизе v1.0.0.
+GitHub Actions на macos-26: XcodeGen, сборка тестов, unsigned Release build, ad-hoc подпись, IPA в релизах v1.0.x.
 Локально на Mac: `brew install xcodegen && xcodegen generate`, открыть UltraServerIDE.xcodeproj.
 
 ## Ограничения честно

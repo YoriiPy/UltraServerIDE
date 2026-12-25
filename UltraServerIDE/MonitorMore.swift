@@ -126,6 +126,7 @@ struct MoreView: View {
     var body: some View {
         NavigationStack {
             List {
+                Group {
                 NavigationLink("🧠 ИИ сервера") { ServerAIView() }
                 NavigationLink("🧪 ИИ-тестер") { AITesterView() }
                 NavigationLink("Процессы и службы") { ProcessesView() }
@@ -134,6 +135,8 @@ struct MoreView: View {
                 NavigationLink("Проекты и команды") { ProjectsView() }
                 NavigationLink("Палитра команд") { PaletteView() }
                 NavigationLink("Логи") { LogViewerView() }
+                }
+                Group {
                 NavigationLink("Сниппеты") { SnippetsView() }
                 NavigationLink("Cron") { CronView() }
                 NavigationLink("Сеть") { NetworkToolsView() }
@@ -141,6 +144,7 @@ struct MoreView: View {
                 NavigationLink("SSH ключ сгенерировать") { KeyGenView() }
                 NavigationLink("Импорт SSH config") { SSHConfigImportView() }
                 NavigationLink("Настройки и безопасность") { SettingsView() }
+                }
             }
             .navigationTitle("Ещё")
         }
@@ -158,7 +162,7 @@ struct CommandRunner: View {
         VStack(spacing: 0) {
             HStack {
                 TextField("Команда", text: $cmd).font(.system(.body, design: .monospaced))
-                    .autocapitalization(.none).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button(running ? "…" : "Выполнить") { Task { await run() } }
                     .buttonStyle(.borderedProminent).disabled(running || !ssh.connected)
             }.padding(10)
@@ -192,7 +196,7 @@ struct ProcessesView: View {
                 GlassCard {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Systemd служба").font(.headline).foregroundStyle(.white)
-                        TextField("Имя, например plsuper", text: $service).autocapitalization(.none)
+                        TextField("Имя, например plsuper", text: $service).textInputAutocapitalization(.never)
                         HStack {
                             ForEach(["status", "restart", "stop", "start"], id: \.self) { act in
                                 Button(act) {
@@ -248,18 +252,24 @@ struct GitView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
-                TextField("Папка проекта", text: $path).autocapitalization(.none)
+                TextField("Папка проекта", text: $path).textInputAutocapitalization(.never)
                     .textFieldStyle(.roundedBorder)
+                ScrollView(.horizontal, showsIndicators: false) {
                 HStack {
+                    Group {
                     gitBtn("Status", "status --short --branch")
                     gitBtn("Diff", "diff --stat; git diff | head -200")
                     gitBtn("Log", "log --oneline -15")
                     gitBtn("Pull", "pull")
                     gitBtn("Ветки", "branch -a")
+                    }
+                    Group {
                     gitBtn("Stash", "stash list")
                     gitBtn("Статус файлов", "status")
                     gitBtn("Stash push", "stash push -m ultra")
                     gitBtn("Stash pop", "stash pop")
+                    }
+                }
                 }
                 HStack {
                     TextField("Сообщение коммита", text: $message)
@@ -312,7 +322,7 @@ struct ProjectsView: View {
                     }
                 }
                 HStack {
-                    TextField("/root/project", text: $newProject).autocapitalization(.none)
+                    TextField("/root/project", text: $newProject).textInputAutocapitalization(.never)
                     Button("Добавить") {
                         if !newProject.isEmpty { store.projects.append(newProject); store.save(); newProject = "" }
                     }
@@ -340,7 +350,7 @@ struct ProjectsView: View {
                     }
                 }
                 HStack {
-                    TextField("Своя команда, {project} = папка", text: $newCommand).autocapitalization(.none)
+                    TextField("Своя команда, {project} = папка", text: $newCommand).textInputAutocapitalization(.never)
                     Button("Добавить") {
                         if !newCommand.isEmpty {
                             store.customCommands.append(newCommand); store.save(); newCommand = ""

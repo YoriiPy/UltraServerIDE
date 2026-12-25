@@ -73,7 +73,7 @@ struct SnippetsView: View {
     var body: some View {
         List {
             Section("Сохранить на сервер") {
-                TextField("Путь файла", text: $path).autocapitalization(.none)
+                TextField("Путь файла", text: $path).textInputAutocapitalization(.never)
                     .font(.system(.caption, design: .monospaced))
                 if !status.isEmpty { Text(status).font(.caption).foregroundStyle(.cyan) }
             }
@@ -120,7 +120,7 @@ struct LogViewerView: View {
                 }
                 if source != "journal" {
                     TextField(source == "file" ? "/var/log/app.log" : "Имя службы/контейнера", text: $target)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
                 }
                 Stepper("Строк: \(lines)", value: $lines, in: 20...500, step: 20)
                 HStack {
@@ -178,7 +178,7 @@ struct CronView: View {
             }.padding(10)
             TextEditor(text: $text)
                 .font(.system(size: 12, design: .monospaced))
-                .autocapitalization(.none).autocorrectionDisabled()
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
                 .scrollContentBackground(.hidden)
                 .background(Color.black.opacity(0.85))
             Text("Формат: минута час день месяц день_недели команда. Пример: */30 * * * * /root/job.sh")
@@ -212,7 +212,7 @@ struct NetworkToolsView: View {
                 GlassCard {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Сеть с сервера").font(.headline).foregroundStyle(.white)
-                        TextField("Хост или IP", text: $host).autocapitalization(.none).textFieldStyle(.roundedBorder)
+                        TextField("Хост или IP", text: $host).textInputAutocapitalization(.never).textFieldStyle(.roundedBorder)
                         TextField("Порт", text: $port).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
                         HStack {
                             toolBtn("Пинг", "ping -c 4 -W 2 \(shellQuote(host))")

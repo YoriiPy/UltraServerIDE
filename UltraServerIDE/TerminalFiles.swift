@@ -26,7 +26,7 @@ struct TerminalView: View {
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.caption)
-                    TextField("Поиск по выводу", text: $termSearch).font(.caption).autocapitalization(.none)
+                    TextField("Поиск по выводу", text: $termSearch).font(.caption).textInputAutocapitalization(.never)
                     if !termSearch.isEmpty {
                         Text("\(stripANSI(ssh.terminalText).lowercased().components(separatedBy: termSearch.lowercased()).count - 1)")
                             .font(.caption).foregroundStyle(.cyan)
@@ -91,7 +91,7 @@ struct TerminalView: View {
                 HStack {
                     TextField("Команда", text: $input)
                         .font(.system(.body, design: .monospaced))
-                        .autocapitalization(.none).autocorrectionDisabled()
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .onSubmit { submit() }
                     Button("Очистить") { ssh.terminalText = "" }.font(.caption)
                     Button { submit() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
@@ -422,7 +422,7 @@ struct FilesAlerts: ViewModifier {
                 Button("Отмена", role: .cancel) { deleting = nil }
             }
             .alert("Копировать / переместить", isPresented: Binding(get: { copyTarget != nil }, set: { if !$0 { copyTarget = nil } })) {
-                TextField("Путь назначения", text: $destText).autocapitalization(.none)
+                TextField("Путь назначения", text: $destText).textInputAutocapitalization(.never)
                 Button("Копировать") {
                     if let f = copyTarget { onCopy(f, destText) }
                     copyTarget = nil
@@ -503,7 +503,7 @@ struct EditorView: View {
                 }.padding(8)
                 HStack {
                     Image(systemName: "magnifyingglass")
-                    TextField("Найти в файле", text: $search).autocapitalization(.none)
+                    TextField("Найти в файле", text: $search).textInputAutocapitalization(.never)
                     if !search.isEmpty {
                         Text("\(text.lowercased().components(separatedBy: search.lowercased()).count - 1)")
                             .font(.caption).foregroundStyle(.cyan)
@@ -511,7 +511,7 @@ struct EditorView: View {
                 }.padding(.horizontal, 10)
                 HStack {
                     Image(systemName: "arrow.2.squarepath")
-                    TextField("Заменить на", text: $replaceText).autocapitalization(.none)
+                    TextField("Заменить на", text: $replaceText).textInputAutocapitalization(.never)
                     Button("Заменить всё") {
                         if !search.isEmpty {
                             text = text.replacingOccurrences(of: search, with: replaceText)
@@ -550,7 +550,7 @@ struct EditorView: View {
                         .font(.system(size: fontSize, design: .monospaced))
                         .foregroundStyle(.clear)
                         .scrollContentBackground(.hidden)
-                        .autocapitalization(.none)
+                        .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(4)
                     }

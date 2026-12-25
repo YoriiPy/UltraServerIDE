@@ -64,7 +64,7 @@ struct KeyGenView: View {
     var body: some View {
         Form {
             Section("Новый Ed25519 ключ") {
-                TextField("Комментарий", text: $comment).autocapitalization(.none)
+                TextField("Комментарий", text: $comment).textInputAutocapitalization(.never)
                 Button("Сгенерировать на телефоне") {
                     let pair = SSHKeyGen.generate(comment: comment)
                     privateKey = pair.privateKey
@@ -114,7 +114,7 @@ struct SSHConfigImportView: View {
             Section("Вставь ~/.ssh/config") {
                 TextEditor(text: $text).frame(height: 180)
                     .font(.system(size: 11, design: .monospaced))
-                    .autocapitalization(.none).autocorrectionDisabled()
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
                 Button("Импортировать Host блоки") {
                     let imported = Self.parse(text)
                     var added = 0

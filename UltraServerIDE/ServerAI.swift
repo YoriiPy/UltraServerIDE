@@ -307,83 +307,9 @@ struct ServerAIView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                GlassCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("🧠 ИИ сервера").font(.headline).foregroundStyle(.white)
-                        Text("Узкий локальный ИИ: подсказки, эмуляция и анализ. Не чат и не LLM, работает на телефоне. Реальное выполнение только по твоей кнопке.")
-                            .font(.caption).foregroundStyle(.white.opacity(0.7))
-                        TextField("Команда, например systemctl restart plsuper", text: $cmd)
-                            .font(.system(.body, design: .monospaced))
-                            .autocapitalization(.none).autocorrectionDisabled()
-                            .textFieldStyle(.roundedBorder)
-                        let suggestions = ServerAI.autocomplete(cmd, history: store.history)
-                        if !suggestions.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 6) {
-                                    ForEach(suggestions, id: \.self) { sug in
-                                        Button(sug) { cmd = sug }.buttonStyle(.bordered).font(.caption).tint(.cyan)
-                                    }
-                                }
-                            }
-                        }
-                        if !cmd.isEmpty {
-                            HStack {
-                                Text(analysis.risk.rawValue).bold().foregroundStyle(analysis.risk.color)
-                                Text("· \(analysis.explanation)").foregroundStyle(.white.opacity(0.85))
-                            }.font(.caption)
-                            Text("Эффект: \(analysis.predictedEffect)").font(.caption).foregroundStyle(.white.opacity(0.7))
-                            ForEach(analysis.warnings, id: \.self) { w in
-                                Text("⚠️ \(w)").font(.caption).foregroundStyle(.orange)
-                            }
-                            if let sug = analysis.suggestion {
-                                Button("Исправить на: \(sug)") { cmd = sug }.font(.caption).buttonStyle(.bordered)
-                            }
-                        }
-                        HStack {
-                            Button("Эмулировать") {
-                                output = ServerAI.emulate(cmd, profile: ssh.profile, connected: ssh.connected)
-                            }.buttonStyle(.bordered).disabled(cmd.isEmpty)
-                            Button("Выполнить реально") {
-                                if analysis.risk == .danger { confirmDanger = true }
-                                else { Task { await runReal() } }
-                            }.buttonStyle(.borderedProminent).disabled(cmd.isEmpty || !ssh.connected)
-                        }
-                    }
-                }
-                GlassCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Анализ лога / вывода").font(.headline).foregroundStyle(.white)
-                        TextEditor(text: $logText).frame(height: 120)
-                            .font(.system(.caption, design: .monospaced))
-                        HStack {
-                            Button("Разобрать") {
-                                let r = ServerAI.analyzeLog(logText)
-                                output = "Ошибок: \(r.errors), предупреждений: \(r.warnings)\n"
-                                    + r.findings.map { "• \($0)" }.joined(separator: "\n")
-                                    + (r.fixes.isEmpty ? "" : "\nКак чинить:\n" + r.fixes.map { "• \($0)" }.joined(separator: "\n"))
-                            }.buttonStyle(.bordered).disabled(logText.isEmpty)
-                            Button("Объяснить вывод") {
-                                output = "• " + ServerAI.explainOutput(logText)
-                            }.buttonStyle(.bordered).disabled(logText.isEmpty)
-                            Button("Взять из терминала") {
-                                logText = String(stripANSI(ssh.terminalText).suffix(8000))
-                            }.font(.caption)
-                        }
-                    }
-                }
-                if !output.isEmpty {
-                    GlassCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Результат").font(.headline).foregroundStyle(.white)
-                                Spacer()
-                                Button("Копировать") { UIPasteboard.general.string = output }.font(.caption)
-                            }
-                            Text(output).font(.system(size: 12, design: .monospaced))
-                                .foregroundStyle(.green.opacity(0.95)).textSelection(.enabled)
-                        }
-                    }
-                }
+                analysisCard
+                logCard
+                if !output.isEmpty { resultCard }
             }.padding()
         }
         .navigationTitle("ИИ сервера")
@@ -393,6 +319,88 @@ struct ServerAIView: View {
             Button("Отмена", role: .cancel) {}
         } message: {
             Text(cmd)
+        }
+    }
+
+    var analysisCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("🧠 ИИ сервера").font(.headline).foregroundStyle(.white)
+                Text("Узкий локальный ИИ: подсказки, эмуляция и анализ. Не чат и не LLM, работает на телефоне. Реальное выполнение только по твоей кнопке.")
+                    .font(.caption).foregroundStyle(.white.opacity(0.7))
+                TextField("Команда, например systemctl restart plsuper", text: $cmd)
+                    .font(.system(.body, design: .monospaced))
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder)
+                let suggestions = ServerAI.autocomplete(cmd, history: store.history)
+                if !suggestions.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(suggestions, id: \.self) { sug in
+                                Button(sug) { cmd = sug }.buttonStyle(.bordered).font(.caption).tint(.cyan)
+                            }
+                        }
+                    }
+                }
+                if !cmd.isEmpty {
+                    HStack {
+                        Text(analysis.risk.rawValue).bold().foregroundStyle(analysis.risk.color)
+                        Text("· \(analysis.explanation)").foregroundStyle(.white.opacity(0.85))
+                    }.font(.caption)
+                    Text("Эффект: \(analysis.predictedEffect)").font(.caption).foregroundStyle(.white.opacity(0.7))
+                    ForEach(analysis.warnings, id: \.self) { w in
+                        Text("⚠️ \(w)").font(.caption).foregroundStyle(.orange)
+                    }
+                    if let sug = analysis.suggestion {
+                        Button("Исправить на: \(sug)") { cmd = sug }.font(.caption).buttonStyle(.bordered)
+                    }
+                }
+                HStack {
+                    Button("Эмулировать") {
+                        output = ServerAI.emulate(cmd, profile: ssh.profile, connected: ssh.connected)
+                    }.buttonStyle(.bordered).disabled(cmd.isEmpty)
+                    Button("Выполнить реально") {
+                        if analysis.risk == .danger { confirmDanger = true }
+                        else { Task { await runReal() } }
+                    }.buttonStyle(.borderedProminent).disabled(cmd.isEmpty || !ssh.connected)
+                }
+            }
+        }
+    }
+    var logCard: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Анализ лога / вывода").font(.headline).foregroundStyle(.white)
+                TextEditor(text: $logText).frame(height: 120)
+                    .font(.system(.caption, design: .monospaced))
+                HStack {
+                    Button("Разобрать") {
+                        let r = ServerAI.analyzeLog(logText)
+                        output = "Ошибок: \(r.errors), предупреждений: \(r.warnings)\n"
+                            + r.findings.map { "• \($0)" }.joined(separator: "\n")
+                            + (r.fixes.isEmpty ? "" : "\nКак чинить:\n" + r.fixes.map { "• \($0)" }.joined(separator: "\n"))
+                    }.buttonStyle(.bordered).disabled(logText.isEmpty)
+                    Button("Объяснить вывод") {
+                        output = "• " + ServerAI.explainOutput(logText)
+                    }.buttonStyle(.bordered).disabled(logText.isEmpty)
+                    Button("Взять из терминала") {
+                        logText = String(stripANSI(ssh.terminalText).suffix(8000))
+                    }.font(.caption)
+                }
+            }
+        }
+    }
+    var resultCard: some View {
+    GlassCard {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("Результат").font(.headline).foregroundStyle(.white)
+                    Spacer()
+                    Button("Копировать") { UIPasteboard.general.string = output }.font(.caption)
+                }
+                Text(output).font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(.green.opacity(0.95)).textSelection(.enabled)
+            }
         }
     }
     func runReal() async {

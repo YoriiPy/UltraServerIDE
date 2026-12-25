@@ -195,10 +195,10 @@ struct ServerForm: View {
             Form {
                 Section("Сервер") {
                     TextField("Название", text: $name)
-                    TextField("Хост или IP", text: $host).autocapitalization(.none).autocorrectionDisabled()
+                    TextField("Хост или IP", text: $host).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Порт", text: $port).keyboardType(.numberPad)
-                    TextField("Пользователь", text: $username).autocapitalization(.none)
-                    TextField("Стартовая папка", text: $startPath).autocapitalization(.none)
+                    TextField("Пользователь", text: $username).textInputAutocapitalization(.never)
+                    TextField("Стартовая папка", text: $startPath).textInputAutocapitalization(.never)
                 }
                 Section("Вход") {
                     Picker("Способ", selection: $authKind) {
