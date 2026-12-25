@@ -196,70 +196,7 @@ struct FilesView: View {
                 if !error.isEmpty {
                     Text(error).foregroundStyle(.red).font(.caption).padding(8)
                 }
-                List(shown) { f in
-                    HStack {
-                        Image(systemName: f.isDirectory ? "folder.fill" : icon(f.name))
-                            .foregroundStyle(f.isDirectory ? .yellow : .cyan)
-                        VStack(alignment: .leading) {
-                            Text(f.name).lineLimit(1)
-                            Text("\(f.sizeText) · \(f.permText)").font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        if !f.isDirectory {
-                            Button("Код") { editing = f }.buttonStyle(.bordered).font(.caption)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture { if f.isDirectory { go(f.path) } else { editing = f } }
-                    .contextMenu {
-                        if !f.isDirectory {
-                            Button("Открыть в редакторе") { editing = f }
-                            Button("Скачать") { Task { shareURL = try? await ssh.download(f) } }
-                        }
-                        Button("Копировать в…") { copyTarget = f; destText = f.path + ".copy" }
-                        Button("Переместить в…") { copyTarget = f; destText = f.path }
-                        Button("Права chmod") { chmodTarget = f; chmodText = f.permText }
-                        Button("Информация") { infoFile = f }
-                        if ["png","jpg","jpeg","gif","webp"].contains((f.name as NSString).pathExtension.lowercased()) {
-                            Button("Превью картинки") {
-                                Task {
-                                    if let url = try? await ssh.download(f),
-                                       let data = try? Data(contentsOf: url) {
-                                        previewImage = UIImage(data: data)
-                                    }
-                                }
-                            }
-                        }
-                        Button("SHA-256") {
-                            Task { toolOutput = await ssh.execSafe("sha256sum \(shellQuote(f.path))") }
-                        }
-                        Button("Хвост файла") {
-                            Task { toolOutput = await ssh.execSafe("tail -n 80 \(shellQuote(f.path))") }
-                        }
-                        Button("Запаковать tar.gz") {
-                            Task {
-                                toolOutput = await ssh.execSafe("tar -czf \(shellQuote(f.path + ".tar.gz")) -C \(shellQuote(parentPath(f.path))) \(shellQuote(f.name)) && ls -lh \(shellQuote(f.path + ".tar.gz"))")
-                                await load()
-                            }
-                        }
-                        if f.name.hasSuffix(".tar.gz") || f.name.hasSuffix(".tgz") || f.name.hasSuffix(".zip") {
-                            Button("Распаковать") {
-                                Task {
-                                    toolOutput = await ssh.execSafe(f.name.hasSuffix(".zip")
-                                        ? "cd \(shellQuote(parentPath(f.path))) && unzip -o \(shellQuote(f.name)) | tail -20"
-                                        : "tar -xzf \(shellQuote(f.path)) -C \(shellQuote(parentPath(f.path))) && echo OK")
-                                    await load()
-                                }
-                            }
-                        }
-                        Button("Переименовать") { renaming = f; renameText = f.name }
-                        Button("Копировать путь") { UIPasteboard.general.string = f.path }
-                        Button("В избранное") {
-                            if !store.favorites.contains(f.path) { store.favorites.append(f.path); store.save() }
-                        }
-                        Button("Удалить", role: .destructive) { deleting = f }
-                    }
-                }
+                List(shown) { f in fileRow(f) }
                 .searchable(text: $search, prompt: "Поиск в папке")
             }
             .navigationTitle("Файлы")
@@ -354,6 +291,71 @@ struct FilesView: View {
                 }
             }
         }
+    }
+    @ViewBuilder func fileRow(_ f: RemoteFile) -> some View {
+                HStack {
+                    Image(systemName: f.isDirectory ? "folder.fill" : icon(f.name))
+                        .foregroundStyle(f.isDirectory ? .yellow : .cyan)
+                    VStack(alignment: .leading) {
+                        Text(f.name).lineLimit(1)
+                        Text("\(f.sizeText) · \(f.permText)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !f.isDirectory {
+                        Button("Код") { editing = f }.buttonStyle(.bordered).font(.caption)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { if f.isDirectory { go(f.path) } else { editing = f } }
+                .contextMenu {
+                    if !f.isDirectory {
+                        Button("Открыть в редакторе") { editing = f }
+                        Button("Скачать") { Task { shareURL = try? await ssh.download(f) } }
+                    }
+                    Button("Копировать в…") { copyTarget = f; destText = f.path + ".copy" }
+                    Button("Переместить в…") { copyTarget = f; destText = f.path }
+                    Button("Права chmod") { chmodTarget = f; chmodText = f.permText }
+                    Button("Информация") { infoFile = f }
+                    if ["png","jpg","jpeg","gif","webp"].contains((f.name as NSString).pathExtension.lowercased()) {
+                        Button("Превью картинки") {
+                            Task {
+                                if let url = try? await ssh.download(f),
+                                   let data = try? Data(contentsOf: url) {
+                                    previewImage = UIImage(data: data)
+                                }
+                            }
+                        }
+                    }
+                    Button("SHA-256") {
+                        Task { toolOutput = await ssh.execSafe("sha256sum \(shellQuote(f.path))") }
+                    }
+                    Button("Хвост файла") {
+                        Task { toolOutput = await ssh.execSafe("tail -n 80 \(shellQuote(f.path))") }
+                    }
+                    Button("Запаковать tar.gz") {
+                        Task {
+                            toolOutput = await ssh.execSafe("tar -czf \(shellQuote(f.path + ".tar.gz")) -C \(shellQuote(parentPath(f.path))) \(shellQuote(f.name)) && ls -lh \(shellQuote(f.path + ".tar.gz"))")
+                            await load()
+                        }
+                    }
+                    if f.name.hasSuffix(".tar.gz") || f.name.hasSuffix(".tgz") || f.name.hasSuffix(".zip") {
+                        Button("Распаковать") {
+                            Task {
+                                toolOutput = await ssh.execSafe(f.name.hasSuffix(".zip")
+                                    ? "cd \(shellQuote(parentPath(f.path))) && unzip -o \(shellQuote(f.name)) | tail -20"
+                                    : "tar -xzf \(shellQuote(f.path)) -C \(shellQuote(parentPath(f.path))) && echo OK")
+                                await load()
+                            }
+                        }
+                    }
+                    Button("Переименовать") { renaming = f; renameText = f.name }
+                    Button("Копировать путь") { UIPasteboard.general.string = f.path }
+                    Button("В избранное") {
+                        if !store.favorites.contains(f.path) { store.favorites.append(f.path); store.save() }
+                    }
+                    Button("Удалить", role: .destructive) { deleting = f }
+                }
+            
     }
     @ViewBuilder var fileMenu: some View {
         Menu {
