@@ -40,6 +40,8 @@ final class SSHService: ObservableObject {
     @Published var profile: ServerProfile?
     @Published var latencyMs: Int?
     @Published var terminalText = ""
+    @Published var ptyReady = false
+    @Published var terminalStatus = "PTY не запущен"
     @Published var transferText = ""
     @Published var transferProgress: Double = 0
 
@@ -47,6 +49,7 @@ final class SSHService: ObservableObject {
     private var sftp: SFTPClient?
     private var ptyTask: Task<Void, Never>?
     private var ptyWriter: (@Sendable (ByteBuffer) async throws -> Void)?
+    private var pendingInput: [String] = []
 
     func connect(_ p: ServerProfile) async {
         disconnect()
@@ -82,7 +85,8 @@ final class SSHService: ObservableObject {
             connected = true
             latencyMs = Int(Date().timeIntervalSince(start) * 1000)
             status = "Подключено · \(p.username)@\(p.host)"
-            terminalText = ""
+            terminalText = "[подключение PTY…]\n"
+            terminalStatus = "PTY подключается…"
             startPTY()
         } catch {
             status = error is HostKeyChangedError ? "⚠️ Host key изменился! Возможна подмена сервера. Сброс пинов в Настройках, если сервер правда новый." : "Ошибка: \(error.localizedDescription)"
@@ -93,7 +97,8 @@ final class SSHService: ObservableObject {
 
     func disconnect() {
         ptyTask?.cancel(); ptyTask = nil
-        ptyWriter = nil
+        ptyWriter = nil; ptyReady = false; pendingInput = []
+        terminalStatus = "PTY не запущен"
         let c = client; let s = sftp
         client = nil; sftp = nil
         connected = false
@@ -127,7 +132,7 @@ final class SSHService: ObservableObject {
         guard let client else { throw NSError(domain: "UltraServer", code: 2,
             userInfo: [NSLocalizedDescriptionKey: "Нет подключения"]) }
         let buf = try await client.executeCommand(command, mergeStreams: true)
-        return stripANSI(String(buffer: buf))
+        return GrokGates.redact(stripANSI(String(buffer: buf)))
     }
     func execSafe(_ command: String) async -> String {
         do { return try await exec(command) }
@@ -147,7 +152,17 @@ final class SSHService: ObservableObject {
                         terminalPixelWidth: 0, terminalPixelHeight: 0,
                         terminalModes: .init([.ECHO: 1]))
                 ) { inbound, outbound in
-                    await MainActor.run { self?.ptyWriter = { buf in try await outbound.write(buf) } }
+                    await MainActor.run {
+                        guard let self else { return }
+                        self.ptyWriter = { buf in try await outbound.write(buf) }
+                        self.ptyReady = true
+                        self.terminalStatus = "PTY живой"
+                        let queued = self.pendingInput; self.pendingInput = []
+                        // Пустой Enter будит prompt, очередь команд уходит следом.
+                        self.sendTerminal("\n")
+                        for q in queued { self.sendTerminal(q) }
+                        self.startPTYWatchdog()
+                    }
                     for try await chunk in inbound {
                         let buffer: ByteBuffer
                         switch chunk {
@@ -157,7 +172,7 @@ final class SSHService: ObservableObject {
                         let text = String(buffer: buffer)
                         await MainActor.run {
                             guard let self else { return }
-                            self.terminalText += text
+                            self.terminalText += GrokGates.redact(text)
                             if self.terminalText.count > 120_000 {
                                 self.terminalText = String(self.terminalText.suffix(80_000))
                             }
@@ -167,17 +182,45 @@ final class SSHService: ObservableObject {
             } catch {
                 await MainActor.run { self?.terminalText += "\n[терминал закрыт: \(error.localizedDescription)]\n" }
             }
-            await MainActor.run { self?.ptyWriter = nil }
+            await MainActor.run { self?.ptyWriter = nil; self?.ptyReady = false; self?.terminalStatus = "PTY закрыт" }
         }
+    }
+    // Если prompt не пришёл за 2.5 с — видимая проверка echo/pwd, чтобы экран не был чёрным.
+    private func startPTYWatchdog() {
+        let before = terminalText.count
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await MainActor.run {
+                guard let self, self.ptyReady else { return }
+                let visible = stripANSI(self.terminalText)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if visible.count <= 20 || self.terminalText.count <= before + 2 {
+                    self.terminalStatus = "PTY живой, prompt молчал — проверка echo"
+                    self.sendTerminal("echo ULTRA-READY; pwd; whoami\n")
+                }
+            }
+        }
+    }
+    func restartPTY() {
+        guard connected else { terminalText += "\n[сначала подключи сервер]\n"; return }
+        ptyTask?.cancel(); ptyWriter = nil; ptyReady = false
+        terminalText += "\n[перезапуск PTY…]\n"
+        terminalStatus = "PTY подключается…"
+        startPTY()
     }
     func sendTerminal(_ text: String) {
         guard let w = ptyWriter else {
-            terminalText += "\n[нет PTY, переподключись]\n"; return
+            if connected { pendingInput.append(text); terminalStatus = "PTY подключается, команда в очереди" }
+            else { terminalText += "\n[нет подключения]\n" }
+            return
         }
         Task { try? await w(ByteBuffer(string: text)) }
     }
     func sendBytes(_ bytes: [UInt8]) {
-        guard let w = ptyWriter else { return }
+        guard let w = ptyWriter else {
+            if connected { pendingInput.append(String(bytes: bytes, encoding: .utf8) ?? "") }
+            return
+        }
         Task { try? await w(ByteBuffer(bytes: bytes)) }
     }
 

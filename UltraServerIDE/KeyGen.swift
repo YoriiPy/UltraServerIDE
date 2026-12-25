@@ -102,6 +102,7 @@ struct KeyGenView: View {
             }
         }
         .navigationTitle("SSH ключ")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -128,6 +129,7 @@ struct SSHConfigImportView: View {
             }
         }
         .navigationTitle("Импорт SSH config")
+            .navigationBarTitleDisplayMode(.inline)
     }
     static func parse(_ text: String) -> [ServerProfile] {
         var result: [ServerProfile] = []

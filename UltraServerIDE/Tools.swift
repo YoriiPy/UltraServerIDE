@@ -53,6 +53,7 @@ struct PaletteView: View {
             }
         }
         .navigationTitle("Палитра команд")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -99,6 +100,7 @@ struct SnippetsView: View {
             }
         }
         .navigationTitle("Сниппеты")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -145,6 +147,7 @@ struct LogViewerView: View {
             }.background(Color.black.opacity(0.85))
         }
         .navigationTitle("Логи")
+            .navigationBarTitleDisplayMode(.inline)
     }
     func load() async {
         let cmd: String
@@ -185,6 +188,7 @@ struct CronView: View {
                 .font(.caption).foregroundStyle(.secondary).padding(8)
         }
         .navigationTitle("Cron")
+            .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Перезаписать crontab на сервере?", isPresented: $confirmSave) {
             Button("Сохранить", role: .destructive) {
                 Task {
@@ -235,6 +239,7 @@ struct NetworkToolsView: View {
             }.padding()
         }
         .navigationTitle("Сеть")
+            .navigationBarTitleDisplayMode(.inline)
     }
     func toolBtn(_ title: String, _ cmd: String) -> some View {
         Button(title) { Task { out = await ssh.execSafe(cmd) } }
@@ -277,6 +282,7 @@ struct BackupProfilesView: View {
             }
         }
         .navigationTitle("Бэкап профилей")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -315,6 +321,7 @@ struct DockerActionsView: View {
             }.padding()
         }
         .navigationTitle("Docker")
+            .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .confirmationDialog("docker \(confirm?.0 ?? "") \(confirm?.1 ?? "")?",
                             isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } })) {

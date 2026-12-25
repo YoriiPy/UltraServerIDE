@@ -313,6 +313,7 @@ struct ServerAIView: View {
             }.padding()
         }
         .navigationTitle("ИИ сервера")
+            .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Опасная команда. Выполнить реально на сервере?",
                             isPresented: $confirmDanger) {
             Button("Выполнить", role: .destructive) { Task { await runReal() } }
@@ -461,6 +462,7 @@ struct AITesterView: View {
             }.padding()
         }
         .navigationTitle("ИИ-тестер")
+            .navigationBarTitleDisplayMode(.inline)
     }
 
     var reportText: String {

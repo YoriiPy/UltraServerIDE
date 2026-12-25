@@ -56,5 +56,12 @@ final class UltraServerIDETests: XCTestCase {
         XCTAssertGreaterThan(rows.first?.swapMB ?? 0, 290)
         XCTAssertFalse(GrokGates.redact("token=abc123").contains("abc123"))
         XCTAssertFalse(GrokGates.diskOK(freeBytes: 10, fileBytes: 10))
+        // argv процессов из ps aux: секреты не должны попадать на экран
+        let ps = "tgapi 123 telegram-bot-api --api-id=123456 --api-hash=abcdef0123456789abcdef --token=secretvalue"
+        let masked = GrokGates.redact(ps)
+        XCTAssertFalse(masked.contains("abcdef0123456789"))
+        XCTAssertFalse(masked.contains("secretvalue"))
+        XCTAssertFalse(GrokGates.redact("--api-hash abcdef0123456789").contains("abcdef"))
+        XCTAssertFalse(GrokGates.redact("password=hunter2").contains("hunter2"))
     }
 }

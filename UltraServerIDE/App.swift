@@ -38,16 +38,17 @@ struct RootView: View {
                 .task { unlocked = await Keychain.unlock() }
             } else {
                 ZStack(alignment: .bottom) {
-                    Group {
-                        switch tab {
-                        case 0: HomeView(tab: $tab)
-                        case 1: ServersView()
-                        case 2: TerminalView()
-                        case 3: FilesView()
-                        case 4: MonitorView()
-                        default: MoreView()
-                        }
+                    // Все вкладки живы: переключение без пересоздания NavigationStack,
+                    // иначе заголовки двоятся призраками при анимации.
+                    ZStack {
+                        HomeView(tab: $tab).opacity(tab == 0 ? 1 : 0).allowsHitTesting(tab == 0)
+                        ServersView().opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+                        TerminalView(active: tab == 2).opacity(tab == 2 ? 1 : 0).allowsHitTesting(tab == 2)
+                        FilesView().opacity(tab == 3 ? 1 : 0).allowsHitTesting(tab == 3)
+                        MonitorView().opacity(tab == 4 ? 1 : 0).allowsHitTesting(tab == 4)
+                        MoreView().opacity(tab == 5 ? 1 : 0).allowsHitTesting(tab == 5)
                     }
+                    .transaction { $0.animation = nil }
                     .padding(.bottom, 64)
                     GlassTabBar(tab: $tab)
                         .padding(.horizontal, 14)
@@ -80,17 +81,17 @@ struct HomeView: View {
                             if let p = ssh.profile {
                                 Text("\(p.username)@\(p.host):\(p.port)").foregroundStyle(.white.opacity(0.7))
                             }
-                            HStack {
-                                Button("Терминал") { tab = 2 }.buttonStyle(.borderedProminent)
-                                Button("Файлы") { tab = 3 }.buttonStyle(.bordered)
-                                Button("Монитор") { tab = 4 }.buttonStyle(.bordered)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                                homeBtn("Терминал", "terminal", prominent: true) { tab = 2 }
+                                homeBtn("Файлы", "folder") { tab = 3 }
+                                homeBtn("Монитор", "gauge") { tab = 4 }
                                 if ssh.connected {
-                                    Button("Пинг") { Task { await ssh.ping() } }.buttonStyle(.bordered)
-                                    Button("Отключить", role: .destructive) { ssh.disconnect() }
-                                        .buttonStyle(.bordered)
+                                    homeBtn("Пинг", "antenna.radiowaves.left.and.right") { Task { await ssh.ping() } }
+                                    homeBtn("Отключить", "xmark.circle", destructive: true) { ssh.disconnect() }
                                 } else if ssh.profile != nil {
-                                    Button("Переподключить") { Task { await ssh.reconnect(); await refresh() } }
-                                        .buttonStyle(.borderedProminent)
+                                    homeBtn("Переподключить", "arrow.clockwise", prominent: true) {
+                                        Task { await ssh.reconnect(); await refresh() }
+                                    }
                                 }
                             }
                         }
@@ -134,9 +135,20 @@ struct HomeView: View {
                 }.padding()
             }
             .navigationTitle("UltraServer")
+            .navigationBarTitleDisplayMode(.inline)
             .task { await refresh() }
             .refreshable { await refresh() }
         }
+    }
+    func homeBtn(_ title: String, _ icon: String, prominent: Bool = false,
+                 destructive: Bool = false, _ act: @escaping () -> Void) -> some View {
+        Button(role: destructive ? .destructive : nil, action: act) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity).padding(.vertical, 10)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(destructive ? .red : (prominent ? .cyan : .gray))
     }
     func refresh() async {
         guard ssh.connected else { return }
@@ -170,6 +182,7 @@ struct ServersView: View {
                 }
             }
             .navigationTitle("Серверы")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 Button { showNew = true } label: { Image(systemName: "plus") }
             }

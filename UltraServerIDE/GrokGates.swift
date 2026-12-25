@@ -35,12 +35,24 @@ enum GrokGates {
             .map { "\($0.id)|\($0.status)|\($0.amount)\n" }.joined()
         return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
     }
-    static func redact(_ line: String) -> String {
-        var out = line
-        for key in ["Authorization:", "Cookie:", "password=", "token=", "plk_"] {
-            if let r = out.range(of: key, options: .caseInsensitive) {
-                out = String(out[..<r.upperBound]) + " ***"
-            }
+    // Маскирует секреты в любом выводе: argv процессов (ps aux), логи, терминал.
+    // Формы: --api-hash=VALUE, --api-hash VALUE, token=VALUE, Authorization: VALUE,
+    // Bearer VALUE, plk_..., токен бота 123456:ABC..., длинные hex после api-id/hash.
+    static func redact(_ text: String) -> String {
+        var out = text
+        let patterns: [(String, String)] = [
+            (#"(?i)(--?(?:api[-_]?hash|api[-_]?id|api[-_]?key|access[-_]?token|auth[-_]?token|token|password|passwd|secret|private[-_]?key)\s*[=:]\s*)\S+"#, "$1***"),
+            (#"(?i)(--?(?:api[-_]?hash|api[-_]?id|api[-_]?key|access[-_]?token|auth[-_]?token|token|password|passwd|secret)\s+)\S+"#, "$1***"),
+            (#"(?i)\b(password|passwd|token|secret|api[-_]?hash|api[-_]?key)\s*[=:]\s*\S+"#, "$1=***"),
+            (#"(?i)(Authorization:\s*(?:Bearer\s+)?)\S+"#, "$1***"),
+            (#"(?i)(Cookie:\s*)\S+"#, "$1***"),
+            (#"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"#, "Bearer ***"),
+            (#"\bplk_[A-Za-z0-9._-]+"#, "plk_***"),
+            (#"\b\d{6,}:[A-Za-z0-9_-]{30,}\b"#, "***bot-token***"),
+            (#"(?i)(--?(?:hash|key)\s*[=:]\s*)[0-9a-f]{16,}"#, "$1***"),
+        ]
+        for (pattern, template) in patterns {
+            out = out.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
         return out
     }

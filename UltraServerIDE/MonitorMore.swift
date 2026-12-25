@@ -56,6 +56,7 @@ struct MonitorView: View {
                 }.padding()
             }
             .navigationTitle("Мониторинг")
+            .navigationBarTitleDisplayMode(.inline)
             .task {
                 await load()
                 while auto && !Task.isCancelled {
@@ -147,6 +148,7 @@ struct MoreView: View {
                 }
             }
             .navigationTitle("Ещё")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
@@ -174,6 +176,7 @@ struct CommandRunner: View {
             }.background(Color.black.opacity(0.85))
         }
         .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
         .onAppear { if cmd.isEmpty { cmd = initial } }
         .task { await run() }
     }
@@ -224,6 +227,7 @@ struct ProcessesView: View {
             }.padding()
         }
         .navigationTitle("Процессы")
+            .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("Выполнить systemctl \(confirmAction ?? "") \(service)?",
                             isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } })) {
             Button("Выполнить", role: .destructive) {
@@ -287,6 +291,7 @@ struct GitView: View {
             }.padding()
         }
         .navigationTitle("Git")
+            .navigationBarTitleDisplayMode(.inline)
         .onAppear { if let p = ssh.profile, !p.projectPath.isEmpty { path = p.projectPath } }
     }
     func gitBtn(_ title: String, _ args: String) -> some View {
@@ -366,6 +371,7 @@ struct ProjectsView: View {
             }
         }
         .navigationTitle("Проекты")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -404,7 +410,7 @@ struct SettingsView: View {
                 Stepper("Порог алерта CPU/RAM: \(alertThreshold)%", value: $alertThreshold, in: 50...99, step: 5)
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 16")
+                LabeledContent("Версия", value: "1.0.5 build 22")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
@@ -413,5 +419,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Настройки")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }

@@ -2,124 +2,207 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct TerminalView: View {
+    var active: Bool = true
     @EnvironmentObject var ssh: SSHService
     @EnvironmentObject var store: ProfileStore
     @State private var input = ""
     @State private var ctrl = false
     @State private var termSearch = ""
+    @State private var showSearch = false
+    @FocusState private var inputFocused: Bool
     @AppStorage("terminalFont") private var terminalFont = 12.0
-    let quick = ["ls -la", "htop", "df -h", "free -h", "docker ps", "systemctl --failed", "journalctl -n 50 --no-pager", "git status"]
+    let quick = ["ls -la", "df -h", "free -h", "docker ps", "systemctl --failed", "journalctl -n 50 --no-pager", "git status", "htop"]
+    var visibleText: String {
+        stripANSI(ssh.terminalText).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        Text(ssh.terminalText.isEmpty ? AttributedString("Подключи сервер и пиши команды. PTY живой: htop, vim и долгие процессы работают.") : ansiAttributed(ssh.terminalText))
-                            .font(.system(size: terminalFont, design: .monospaced))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                            .padding(10)
-                            .id("bottom")
-                    }
-                    .background(Color.black.opacity(0.85))
-                    .onChange(of: ssh.terminalText) { _ in proxy.scrollTo("bottom", anchor: .bottom) }
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").font(.caption)
-                    TextField("Поиск по выводу", text: $termSearch).font(.caption).textInputAutocapitalization(.never)
-                    if !termSearch.isEmpty {
-                        Text("\(stripANSI(ssh.terminalText).lowercased().components(separatedBy: termSearch.lowercased()).count - 1)")
-                            .font(.caption).foregroundStyle(.cyan)
-                    }
-                    Button("A-") { terminalFont = max(9, terminalFont - 1) }.font(.caption)
-                    Button("A+") { terminalFont = min(20, terminalFont + 1) }.font(.caption)
-                    Button("Копировать") { UIPasteboard.general.string = stripANSI(ssh.terminalText) }.font(.caption)
-                }.padding(.horizontal, 8).padding(.vertical, 4)
-                if !input.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(suggestions, id: \.self) { sug in
-                                Button(sug) { input = sug }.buttonStyle(.bordered).font(.caption).tint(.cyan)
-                            }
-                        }.padding(.horizontal, 8)
-                    }
-                }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(quick, id: \.self) { q in
-                            Button(q) { send(q + "\n") }.buttonStyle(.bordered).font(.caption)
-                        }
-                        ForEach(store.history.prefix(10), id: \.self) { h in
-                            Button(h) { input = h }.buttonStyle(.bordered).font(.caption)
-                        }
-                    }.padding(.horizontal, 8).padding(.vertical, 6)
-                }
-                HStack(spacing: 6) {
-                    Group {
-                        key("ESC") { ssh.sendBytes([27]) }
-                        key("TAB") { ssh.sendBytes([9]) }
-                        key(ctrl ? "CTRL✓" : "CTRL") { ctrl.toggle() }
-                        key("^C") { ssh.sendBytes([3]) }
-                        key("^D") { ssh.sendBytes([4]) }
-                        key("^L") { ssh.sendBytes([12]) }
-                        key("↑") { ssh.sendBytes([27, 91, 65]) }
-                        key("↓") { ssh.sendBytes([27, 91, 66]) }
-                        key("←") { ssh.sendBytes([27, 91, 68]) }
-                    }
-                    Group {
-                        key("→") { ssh.sendBytes([27, 91, 67]) }
-                        key("/") { input += "/" }
-                        key("-") { input += "-" }
-                        key("|") { input += "|" }
-                        key("~") { input += "~" }
-                        key("{") { input += "{" }
-                        key("}") { input += "}" }
-                        key("[") { input += "[" }
-                        key("]") { input += "]" }
-                    }
-                    Group {
-                        key("(") { input += "(" }
-                        key(")") { input += ")" }
-                        key("\"") { input += "\"" }
-                        key("'") { input += "'" }
-                        key(";") { input += ";" }
-                        key(":") { input += ":" }
-                        key("_") { input += "_" }
-                        key("ALT") { ssh.sendBytes([27]) }
-                    }
-                }.padding(.horizontal, 8)
-                HStack {
-                    TextField("Команда", text: $input)
-                        .font(.system(.body, design: .monospaced))
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .onSubmit { submit() }
-                    Button("Очистить") { ssh.terminalText = "" }.font(.caption)
-                    Button { submit() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                }.padding(10)
+                statusBar
+                outputView
+                if showSearch { searchBar }
+                suggestionsBar
+                quickBar
+                keyBar
+                inputBar
             }
             .navigationTitle("Терминал")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear { if active { activate() } }
+            .onChange(of: active) { isActive in
+                if isActive { activate() } else { inputFocused = false }
+            }
         }
     }
+    func activate() {
+        if ssh.connected && !ssh.ptyReady { ssh.restartPTY() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            if active { inputFocused = true }
+        }
+    }
+    var statusBar: some View {
+        HStack(spacing: 8) {
+            Circle().fill(ssh.ptyReady ? .green : (ssh.connected ? .orange : .red)).frame(width: 9, height: 9)
+            Text(ssh.connected ? ssh.terminalStatus : "Сервер не подключён")
+                .font(.caption).lineLimit(1)
+            Spacer()
+            Button { showSearch.toggle() } label: { Image(systemName: "magnifyingglass") }
+            Button("A-") { terminalFont = max(9, terminalFont - 1) }.font(.caption)
+            Button("A+") { terminalFont = min(20, terminalFont + 1) }.font(.caption)
+            Button { UIPasteboard.general.string = stripANSI(ssh.terminalText) } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            Button { ssh.restartPTY() } label: { Image(systemName: "arrow.clockwise") }
+                .disabled(!ssh.connected)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.ultraThinMaterial)
+    }
+    var outputView: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                Text(visibleText.isEmpty
+                     ? AttributedString(ssh.connected
+                        ? "PTY подключается…\nЕсли prompt не появится, нажми Enter внизу или стрелку перезапуска сверху."
+                        : "Подключи сервер во вкладке «Серверы», потом пиши команды здесь.")
+                     : ansiAttributed(ssh.terminalText))
+                    .font(.system(size: terminalFont, design: .monospaced))
+                    .foregroundStyle(.green)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .textSelection(.enabled)
+                    .padding(10)
+                    .id("bottom")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.black)
+            .contentShape(Rectangle())
+            .onTapGesture { inputFocused = true }
+            .onChange(of: ssh.terminalText) { _ in
+                withAnimation(.none) { proxy.scrollTo("bottom", anchor: .bottom) }
+            }
+        }
+    }
+    var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.caption)
+            TextField("Поиск по выводу", text: $termSearch).font(.caption)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+            if !termSearch.isEmpty {
+                Text("\(stripANSI(ssh.terminalText).lowercased().components(separatedBy: termSearch.lowercased()).count - 1)")
+                    .font(.caption).foregroundStyle(.cyan)
+            }
+        }.padding(.horizontal, 10).padding(.vertical, 5)
+    }
+    @ViewBuilder var suggestionsBar: some View {
+        if !input.isEmpty && !suggestions.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(suggestions, id: \.self) { sug in
+                        Button(sug) { input = sug; inputFocused = true }
+                            .buttonStyle(.bordered).font(.caption).tint(.cyan)
+                            .lineLimit(1).fixedSize()
+                    }
+                }.padding(.horizontal, 8).padding(.vertical, 4)
+            }
+        }
+    }
+    var quickBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(quick, id: \.self) { q in
+                    Button(q) { send(q + "\n"); inputFocused = true }
+                        .buttonStyle(.bordered).font(.caption).lineLimit(1).fixedSize()
+                }
+                ForEach(store.history.prefix(8), id: \.self) { h in
+                    Button(h) { input = h; inputFocused = true }
+                        .buttonStyle(.bordered).font(.caption).lineLimit(1).fixedSize()
+                }
+            }.padding(.horizontal, 8).padding(.vertical, 5)
+        }
+    }
+    var keyBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                key("ESC") { ssh.sendBytes([27]) }
+                key("TAB") { ssh.sendBytes([9]) }
+                key(ctrl ? "CTRL✓" : "CTRL") { ctrl.toggle() }
+                key("^C") { ssh.sendBytes([3]) }
+                key("^D") { ssh.sendBytes([4]) }
+                key("^L") { ssh.sendBytes([12]) }
+                key("↑") { ssh.sendBytes([27, 91, 65]) }
+                key("↓") { ssh.sendBytes([27, 91, 66]) }
+                key("←") { ssh.sendBytes([27, 91, 68]) }
+                key("→") { ssh.sendBytes([27, 91, 67]) }
+                key("/") { input += "/" }
+                key("-") { input += "-" }
+                key("|") { input += "|" }
+                key("~") { input += "~" }
+                key("_") { input += "_" }
+                key(":") { input += ":" }
+                key(";") { input += ";" }
+                key("'") { input += "'" }
+                key("\"") { input += "\"" }
+                key("(") { input += "(" }
+                key(")") { input += ")" }
+                key("[") { input += "[" }
+                key("]") { input += "]" }
+                key("{") { input += "{" }
+                key("}") { input += "}" }
+                key("ALT") { ssh.sendBytes([27]) }
+            }.padding(.horizontal, 8).padding(.vertical, 5)
+        }
+        .background(.ultraThinMaterial)
+    }
+    var inputBar: some View {
+        HStack(spacing: 8) {
+            Text("$").font(.system(.body, design: .monospaced)).foregroundStyle(.green).bold()
+            TextField(ssh.connected ? "Команда, Enter — выполнить" : "Сначала подключи сервер", text: $input)
+                .font(.system(.body, design: .monospaced))
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.send)
+                .focused($inputFocused)
+                .onSubmit { submit() }
+                .padding(.horizontal, 10).padding(.vertical, 9)
+                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+            Button { ssh.terminalText = "" } label: { Image(systemName: "trash") }
+                .accessibilityLabel("Очистить вывод")
+            Button { submit() } label: { Image(systemName: "arrow.up.circle.fill").font(.title) }
+                .disabled(input.isEmpty)
+                .accessibilityLabel("Выполнить")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(.ultraThinMaterial)
+    }
     var suggestions: [String] {
-        let all = quick + store.history + ["ls -la", "cd /root", "tail -f", "grep -rn", "python3 ", "systemctl status ", "journalctl -u ", "docker logs -f ", "git pull", "git status", "chmod +x ", "tar -czf ", "find . -name "]
+        let all = quick + store.history + ["cd /root", "tail -f", "grep -rn", "python3 ", "systemctl status ", "journalctl -u ", "docker logs -f ", "git pull", "chmod +x ", "tar -czf ", "find . -name "]
         var seen = Set<String>()
         return all.filter { $0.lowercased().hasPrefix(input.lowercased()) && $0 != input && seen.insert($0).inserted }.prefix(8).map { $0 }
     }
     func key(_ t: String, _ act: @escaping () -> Void) -> some View {
-        Button(t, action: act).buttonStyle(.bordered).font(.caption.bold())
+        Button(t) { act(); inputFocused = true }
+            .font(.caption.bold()).lineLimit(1).fixedSize()
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Color.cyan.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.cyan.opacity(0.35)))
+            .foregroundStyle(.white)
     }
     func send(_ s: String) {
         store.addHistory(s.trimmingCharacters(in: .newlines))
         ssh.sendTerminal(s)
     }
     func submit() {
-        guard !input.isEmpty else { return }
+        if input.isEmpty {
+            ssh.sendTerminal("\n")
+            inputFocused = true
+            return
+        }
         if ctrl, let ch = input.first, ch.isLetter {
             ssh.sendBytes([UInt8(ch.uppercased().unicodeScalars.first!.value - 64)])
-            ctrl = false; input = ""; return
+            ctrl = false; input = ""; inputFocused = true; return
         }
         send(input + "\n")
         input = ""
+        inputFocused = true
     }
 }
 
@@ -174,6 +257,7 @@ struct FilesView: View {
     var content: some View {
         mainContent
             .navigationTitle("Файлы")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar { fileMenu }
             .task {
                 if ssh.connected {
@@ -243,8 +327,20 @@ struct FilesView: View {
                 if !error.isEmpty {
                     Text(error).foregroundStyle(.red).font(.caption).padding(8)
                 }
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Поиск в папке", text: $search)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 10).padding(.bottom, 6)
                 List(shown) { f in fileRow(f) }
-                .searchable(text: $search, prompt: "Поиск в папке")
+                .listStyle(.plain)
             }
     }
     @ViewBuilder func fileRow(_ f: RemoteFile) -> some View {
