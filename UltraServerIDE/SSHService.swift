@@ -4,6 +4,32 @@ import NIOCore
 import NIOSSH
 import Crypto
 
+// TOFU host-key pinning: first connect remembers the key, later mismatch fails.
+final class TOFUHostKeyValidator: NIOSSHClientServerAuthenticationDelegate, @unchecked Sendable {
+    private let pinKey: String
+    init(host: String, port: Int) { pinKey = "hostkey:\(host):\(port)" }
+    func validateHostKey(hostKey: NIOSSHPublicKey, validationCompletePromise: EventLoopPromise<Void>) {
+        let fingerprint = String(describing: hostKey)
+        let defaults = UserDefaults.standard
+        if let saved = defaults.string(forKey: pinKey) {
+            if saved == fingerprint {
+                validationCompletePromise.succeed(())
+            } else {
+                validationCompletePromise.fail(InvalidHostKey())
+            }
+        } else {
+            defaults.set(fingerprint, forKey: pinKey)
+            validationCompletePromise.succeed(())
+        }
+    }
+    static func resetAllPins() {
+        let defaults = UserDefaults.standard
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("hostkey:") {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
 @MainActor
 final class SSHService: ObservableObject {
     @Published var connected = false
@@ -40,12 +66,13 @@ final class SSHService: ObservableObject {
             } else {
                 method = .passwordBased(username: p.username, password: secret)
             }
-            let settings = SSHClientSettings(
+            var settings = SSHClientSettings(
                 host: p.host,
                 port: p.port,
                 authenticationMethod: { method },
-                hostKeyValidator: .acceptAnything()
+                hostKeyValidator: .custom(TOFUHostKeyValidator(host: p.host, port: p.port))
             )
+            settings.connectTimeout = .seconds(15)
             let c = try await SSHClient.connect(to: settings)
             client = c
             sftp = try? await c.openSFTP()
@@ -56,7 +83,7 @@ final class SSHService: ObservableObject {
             terminalText = ""
             startPTY()
         } catch {
-            status = "Ошибка: \(error.localizedDescription)"
+            status = error is InvalidHostKey ? "⚠️ Host key изменился! Возможна подмена сервера. Сброс пинов в Настройках, если сервер правда новый." : "Ошибка: \(error.localizedDescription)"
             connected = false
         }
         connecting = false

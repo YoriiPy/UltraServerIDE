@@ -360,7 +360,10 @@ struct SettingsView: View {
             Section("Безопасность") {
                 Label("Пароли и ключи только в Keychain", systemImage: "key.fill")
                 Label("Face ID при запуске", systemImage: "faceid")
-                Label("Host key: acceptAnything в 1.0, проверяй сеть", systemImage: "exclamationmark.shield")
+                Label("Host key: TOFU-пининг, смена ключа блокирует вход", systemImage: "checkmark.shield")
+                Button("Сбросить запомненные host keys", role: .destructive) {
+                    TOFUHostKeyValidator.resetAllPins()
+                }
                 Text("Ограничение iOS: SSH в фоне долго не живёт, после сворачивания переподключение вручную одной кнопкой.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -380,7 +383,7 @@ struct SettingsView: View {
                 }
             }
             Section("Приложение") {
-                LabeledContent("Версия", value: "1.0.0 build 4")
+                LabeledContent("Версия", value: "1.0.0 build 5")
                 LabeledContent("SSH движок", value: "Citadel / NIOSSH")
                 LabeledContent("Статус", value: ssh.status)
                 if ssh.connected {
