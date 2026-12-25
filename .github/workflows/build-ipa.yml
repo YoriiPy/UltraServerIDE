@@ -36,7 +36,7 @@ jobs:
       - name: Build unsigned app
         run: |
           set -o pipefail
-          xcodebuild -project UltraServerIDE.xcodeproj -scheme UltraServerIDE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 20>&1 | tee build.log || { grep -E 'error:' build.log | head -30 | while IFS= read -r line; do esc=$(printf '%s' "$line" | sed 's/%/%25/g'); echo "::error::$esc"; done; exit 65; }
+          xcodebuild -project UltraServerIDE.xcodeproj -scheme UltraServerIDE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || { grep -E 'error:' build.log | head -30 | while IFS= read -r line; do esc=$(printf '%s' "$line" | sed 's/%/%25/g'); echo "::error::$esc"; done; exit 65; }
       - name: Package IPA
         run: |
           APP=build/Build/Products/Release-iphoneos/UltraServerIDE.app
@@ -46,22 +46,22 @@ jobs:
           mkdir Payload
           cp -R "$APP" Payload/
           zip -qry UltraServerIDE.ipa Payload
-          cp UltraServerIDE.ipa UltraServerIDE-build20.ipa
+          cp UltraServerIDE.ipa UltraServerIDE-build21.ipa
           du -h UltraServerIDE.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: UltraServerIDE-ipa
           path: UltraServerIDE.ipa
           if-no-files-found: error
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.4
+          name: UltraServerIDE 1.0.4
+          body: "UltraServerIDE 1.0.4 build 21. SSH/SFTP/PTY terminal, files, code editor, monitoring, processes, Git."
+          files: UltraServerIDE-build21.ipa
       - name: Build tests (non-blocking)
         continue-on-error: true
         run: |
           set -o pipefail
           xcodebuild -project UltraServerIDE.xcodeproj -scheme UltraServerIDE -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build-tests CODE_SIGNING_ALLOWED=NO build-for-testing 2>&1 | tee test-build.log || { grep -E 'error:' test-build.log | head -30 | while IFS= read -r line; do esc=$(printf '%s' "$line" | sed 's/%/%25/g'); echo "::error::$esc"; done; exit 65; }
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.0.3
-          name: UltraServerIDE 1.0.3
-          body: "UltraServerIDE 1.0.3 build 20. SSH/SFTP/PTY terminal, files, code editor, monitoring, processes, Git."
-          files: UltraServerIDE-build20.ipa
