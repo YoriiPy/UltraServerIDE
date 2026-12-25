@@ -438,6 +438,9 @@ struct AITesterView: View {
                             let passed = results.filter { $0.ok }.count
                             Text("Итог: \(passed)/\(results.count) ок")
                                 .bold().foregroundStyle(passed == results.count ? .green : .orange)
+                            Button("Копировать отчёт") {
+                                UIPasteboard.general.string = reportText
+                            }.font(.caption).buttonStyle(.bordered)
                         }
                     }
                 }
@@ -460,6 +463,15 @@ struct AITesterView: View {
         .navigationTitle("ИИ-тестер")
     }
 
+    var reportText: String {
+        let passed = results.filter { $0.ok }.count
+        var lines = ["UltraServerIDE ИИ-тестер: \(passed)/\(results.count) ок"]
+        for r in results {
+            lines.append("\(r.ok ? "✅" : r.warn ? "⚠️" : "❌") \(r.name): \(r.detail)")
+            if !r.fix.isEmpty { lines.append("   Как чинить: \(r.fix)") }
+        }
+        return lines.joined(separator: "\n")
+    }
     func runTests() async {
         running = true
         results = []
@@ -532,6 +544,13 @@ struct AITesterView: View {
         add("Эмуляция ИИ", emu.contains("ЭМУЛЯЦИЯ"), "Эмуляция помечена и сервер не трогает")
         let danger = ServerAI.analyze("rm -rf /")
         add("Классификатор опасности", danger.risk == .danger, "rm -rf / определён как опасная команда")
+
+        let dns = await ssh.execSafe("getent hosts github.com | head -1; date -u +%H:%M:%S")
+        add("DNS и время сервера", dns.contains("github.com") || dns.contains("."), dns.replacingOccurrences(of: "\n", with: " · "),
+            warn: dns.isEmpty, fix: "Проверь /etc/resolv.conf и синхронизацию времени")
+        let ports = await ssh.execSafe("ss -tlnH 2>/dev/null | wc -l; ss -tlnH 2>/dev/null | awk '{print $4}' | head -10 | tr '\n' ' '")
+        add("Слушающие порты", !ports.isEmpty, ports.replacingOccurrences(of: "\n", with: " · "),
+            fix: "Лишние порты наружу закрой фаерволом")
         running = false
     }
 }
