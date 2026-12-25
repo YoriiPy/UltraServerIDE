@@ -15,19 +15,6 @@ struct UltraServerIDEApp: App {
     }
 }
 
-struct GlassCard<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        content
-            .padding(14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .cyan.opacity(0.12), .white.opacity(0.05)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
-    }
-}
-
 struct RootView: View {
     @EnvironmentObject var ssh: SSHService
     @State private var unlocked = false
