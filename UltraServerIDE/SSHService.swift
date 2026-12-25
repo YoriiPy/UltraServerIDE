@@ -1,0 +1,221 @@
+import Foundation
+import Citadel
+import NIOCore
+import NIOSSH
+import Crypto
+
+@MainActor
+final class SSHService: ObservableObject {
+    @Published var connected = false
+    @Published var connecting = false
+    @Published var status = "Не подключено"
+    @Published var profile: ServerProfile?
+    @Published var latencyMs: Int?
+    @Published var terminalText = ""
+    @Published var transferText = ""
+    @Published var transferProgress: Double = 0
+
+    private var client: SSHClient?
+    private var sftp: SFTPClient?
+    private var ptyTask: Task<Void, Never>?
+    private var ptyWriter: (@Sendable (ByteBuffer) async throws -> Void)?
+
+    func connect(_ p: ServerProfile) async {
+        disconnect()
+        connecting = true
+        status = "Подключение к \(p.host)…"
+        let secret = Keychain.get(p.id.uuidString) ?? ""
+        let start = Date()
+        do {
+            let method: SSHAuthenticationMethod
+            if p.authKind == "key" {
+                if let key = try? Curve25519.Signing.PrivateKey(sshEd25519: secret) {
+                    method = .ed25519(username: p.username, privateKey: key)
+                } else if let key = try? Insecure.RSA.PrivateKey(sshRsa: secret) {
+                    method = .rsa(username: p.username, privateKey: key)
+                } else {
+                    throw NSError(domain: "UltraServer", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "Ключ не распознан. Поддерживаются OpenSSH Ed25519 и RSA без passphrase."])
+                }
+            } else {
+                method = .passwordBased(username: p.username, password: secret)
+            }
+            let settings = SSHClientSettings(
+                host: p.host,
+                port: p.port,
+                authenticationMethod: { method },
+                hostKeyValidator: .acceptAnything()
+            )
+            let c = try await SSHClient.connect(to: settings)
+            client = c
+            sftp = try? await c.openSFTP()
+            profile = p
+            connected = true
+            latencyMs = Int(Date().timeIntervalSince(start) * 1000)
+            status = "Подключено · \(p.username)@\(p.host)"
+            terminalText = ""
+            startPTY()
+        } catch {
+            status = "Ошибка: \(error.localizedDescription)"
+            connected = false
+        }
+        connecting = false
+    }
+
+    func disconnect() {
+        ptyTask?.cancel(); ptyTask = nil
+        ptyWriter = nil
+        let c = client; let s = sftp
+        client = nil; sftp = nil
+        connected = false
+        status = "Не подключено"
+        Task {
+            try? await s?.close()
+            try? await c?.close()
+        }
+    }
+
+    func exec(_ command: String) async throws -> String {
+        guard let client else { throw NSError(domain: "UltraServer", code: 2,
+            userInfo: [NSLocalizedDescriptionKey: "Нет подключения"]) }
+        let buf = try await client.executeCommand(command, mergeStreams: true)
+        return stripANSI(String(buffer: buf))
+    }
+    func execSafe(_ command: String) async -> String {
+        do { return try await exec(command) }
+        catch { return "Ошибка: \(error.localizedDescription)" }
+    }
+
+    // MARK: PTY terminal
+    private func startPTY() {
+        guard let client else { return }
+        ptyTask?.cancel()
+        ptyTask = Task { [weak self] in
+            do {
+                try await client.withPTY(
+                    SSHChannelRequestEvent.PseudoTerminalRequest(
+                        wantReply: true, term: "xterm-256color",
+                        terminalCharacterWidth: 100, terminalRowHeight: 40,
+                        terminalPixelWidth: 0, terminalPixelHeight: 0,
+                        terminalModes: .init([.ECHO: 1]))
+                ) { inbound, outbound in
+                    await MainActor.run { self?.ptyWriter = { buf in try await outbound.write(buf) } }
+                    for try await chunk in inbound {
+                        let text = stripANSI(String(buffer: chunk))
+                        await MainActor.run {
+                            guard let self else { return }
+                            self.terminalText += text
+                            if self.terminalText.count > 120_000 {
+                                self.terminalText = String(self.terminalText.suffix(80_000))
+                            }
+                        }
+                    }
+                }
+            } catch {
+                await MainActor.run { self?.terminalText += "\n[терминал закрыт: \(error.localizedDescription)]\n" }
+            }
+            await MainActor.run { self?.ptyWriter = nil }
+        }
+    }
+    func sendTerminal(_ text: String) {
+        guard let w = ptyWriter else {
+            terminalText += "\n[нет PTY, переподключись]\n"; return
+        }
+        Task { try? await w(ByteBuffer(string: text)) }
+    }
+    func sendBytes(_ bytes: [UInt8]) {
+        guard let w = ptyWriter else { return }
+        Task { try? await w(ByteBuffer(bytes: bytes)) }
+    }
+
+    // MARK: SFTP files
+    func homePath() async -> String {
+        if let sftp, let p = try? await sftp.getRealPath(atPath: ".") { return p }
+        let out = await execSafe("pwd")
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    func list(_ path: String) async throws -> [RemoteFile] {
+        guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
+        let groups = try await sftp.listDirectory(atPath: path)
+        var files: [RemoteFile] = []
+        for g in groups {
+            for c in g.components {
+                if c.filename == "." || c.filename == ".." { continue }
+                let perm = c.attributes.permissions ?? 0
+                let isDir = (perm & 0o170000) == 0o040000
+                files.append(RemoteFile(
+                    name: c.filename,
+                    path: joinPath(path, c.filename),
+                    isDirectory: isDir,
+                    size: c.attributes.size ?? 0,
+                    permissions: perm,
+                    modified: c.attributes.accessModificationTime?.modificationTime))
+            }
+        }
+        return files.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.lowercased() < $1.name.lowercased()
+        }
+    }
+    func readFile(_ path: String) async throws -> String {
+        guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
+        let buf = try await sftp.withFile(filePath: path, flags: .read) { try await $0.readAll() }
+        return String(buffer: buf)
+    }
+    func writeFile(_ path: String, text: String) async throws {
+        // Atomic: write temp then rename over SSH exec
+        let tmp = path + ".ultra-tmp"
+        guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
+        try await sftp.withFile(filePath: tmp, flags: [.write, .forceCreate]) { file in
+            try await file.write(ByteBuffer(string: text), at: 0)
+        }
+        _ = try await exec("mv -f \(shellQuote(tmp)) \(shellQuote(path))")
+    }
+    func mkdir(_ path: String) async throws {
+        guard let sftp else { return }
+        try await sftp.createDirectory(atPath: path)
+    }
+    func rename(_ from: String, to: String) async throws {
+        guard let sftp else { return }
+        try await sftp.rename(at: from, to: to)
+    }
+    func delete(_ file: RemoteFile) async throws {
+        _ = try await exec(file.isDirectory
+            ? "rm -rf \(shellQuote(file.path))"
+            : "rm -f \(shellQuote(file.path))")
+    }
+    func download(_ file: RemoteFile) async throws -> URL {
+        guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
+        transferText = "Скачивание \(file.name)…"; transferProgress = 0
+        let buf = try await sftp.withFile(filePath: file.path, flags: .read) { try await $0.readAll() }
+        let data = Data(buf.readableBytesView)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
+        try data.write(to: url)
+        transferProgress = 1
+        transferText = "Скачано \(file.name) · \(data.count) байт"
+        return url
+    }
+    func upload(data: Data, name: String, toDir: String) async throws {
+        guard let sftp else { throw NSError(domain: "UltraServer", code: 3,
+            userInfo: [NSLocalizedDescriptionKey: "SFTP недоступен"]) }
+        transferText = "Загрузка \(name)…"; transferProgress = 0
+        let path = joinPath(toDir, name)
+        let chunk = 256 * 1024
+        try await sftp.withFile(filePath: path, flags: [.write, .forceCreate]) { file in
+            var offset = 0
+            while offset < data.count {
+                let end = min(offset + chunk, data.count)
+                try await file.write(ByteBuffer(bytes: [UInt8](data[offset..<end])), at: UInt64(offset))
+                offset = end
+                let p = Double(offset) / Double(max(data.count, 1))
+                await MainActor.run { self.transferProgress = p }
+            }
+        }
+        transferProgress = 1
+        transferText = "Загружено \(name)"
+    }
+}

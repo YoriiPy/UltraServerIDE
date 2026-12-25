@@ -1,0 +1,58 @@
+name: Build UltraServerIDE IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select newest Xcode
+        run: |
+          LATEST=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$LATEST/Contents/Developer"
+          xcodebuild -version
+      - name: Generate icon
+        run: |
+          python3 - <<'PY'
+          import zlib, struct
+          w=h=1024
+          raw=b''.join(b'\x00'+bytes([10,30,70,255])*w for _ in range(h))
+          def chunk(t,d):
+              c=t+d; return struct.pack('>I',len(d))+c+struct.pack('>I',zlib.crc32(c)&0xffffffff)
+          png=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(raw))+chunk(b'IEND',b'')
+          open('UltraServerIDE/Assets.xcassets/AppIcon.appiconset/icon-1024.png','wb').write(png)
+          PY
+      - name: Install XcodeGen
+        run: brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+      - run: xcodegen generate
+      - name: Build unsigned app
+        run: |
+          set -o pipefail
+          xcodebuild -project UltraServerIDE.xcodeproj -scheme UltraServerIDE -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log || { grep -E 'error:' build.log | head -30 | while IFS= read -r line; do esc=$(printf '%s' "$line" | sed 's/%/%25/g'); echo "::error::$esc"; done; exit 65; }
+      - name: Package IPA
+        run: |
+          APP=build/Build/Products/Release-iphoneos/UltraServerIDE.app
+          test -d "$APP"
+          codesign --force --sign - "$APP"
+          rm -rf Payload UltraServerIDE.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry UltraServerIDE.ipa Payload
+          du -h UltraServerIDE.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UltraServerIDE-ipa
+          path: UltraServerIDE.ipa
+          if-no-files-found: error
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: UltraServerIDE 1.0.0
+          body: "UltraServerIDE 1.0.0 build 1. SSH/SFTP/PTY terminal, files, code editor, monitoring, processes, Git."
+          files: UltraServerIDE.ipa
